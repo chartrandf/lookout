@@ -7,6 +7,7 @@ import { NotificationBell } from './components/NotificationBell'
 import { SessionPanel } from './components/SessionPanel'
 import { Tip } from './components/Tip'
 import { DEFAULT_AGENT } from './lib/agent'
+import { attachArrowFix } from './lib/arrowfix'
 import { visibleButtons } from './lib/buttons'
 import { type CardActionId, cardActions } from './lib/cardactions'
 import { CHAT_COMMAND, chatPrompt } from './lib/chat'
@@ -419,6 +420,9 @@ const App = () => {
       listener.then((un) => un?.())
     }
   }, [reloadAlerts, streamOn])
+
+  // "-" then ">" typed back to back becomes the arrow character "→" in any field
+  useEffect(() => attachArrowFix(document), [])
 
   // ⌘1..⌘n (Ctrl on Linux) switch tabs, indexes follow the visible tabs
   useEffect(() => {
