@@ -31,6 +31,7 @@ import {
   setReviewButtons,
   setStreamAutoRun,
   setStreamEnabled,
+  setStreamHoldRules,
   setStreamNotifiedAt,
   setStreamSeenAt,
   setStreamTemplates,
@@ -163,8 +164,8 @@ const App = () => {
     mergeMethod: 'merge',
     streamEnabled: false,
     streamAutoRun: false,
-    streamTemplates: [],
     streamHoldRules: '',
+    streamTemplates: [],
     streamWatchers: [],
     agent: DEFAULT_AGENT,
   })
@@ -1025,6 +1026,10 @@ const App = () => {
             }}
             onSaveStreamTemplates={async (templates) => {
               await setStreamTemplates(templates)
+              setConfig(await getConfig())
+            }}
+            onSaveStreamHoldRules={async (rules) => {
+              await setStreamHoldRules(rules)
               setConfig(await getConfig())
             }}
           />

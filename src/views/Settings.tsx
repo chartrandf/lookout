@@ -14,6 +14,7 @@ import { Dropdown } from '../components/Dropdown'
 import { Icon } from '../components/Icon'
 import { MergeHookChip, MergeHookEditor } from '../components/MergeHookEditor'
 import { SidePanel } from '../components/SidePanel'
+import { StreamHoldRules } from '../components/StreamHoldRules'
 import { StreamTemplates } from '../components/StreamTemplates'
 import { Tip } from '../components/Tip'
 import { dropAction } from '../lib/actionlist'
@@ -53,6 +54,7 @@ type Props = {
   onSaveMergeMethod: (m: MergePreference) => void
   onSaveMergeHook: (board: ButtonBoard, hook: MergeHook) => void
   onSaveStreamTemplates: (templates: FlowTemplate[]) => void
+  onSaveStreamHoldRules: (rules: string) => void
   onSaveStreamEnabled: (on: boolean) => void
   onSaveAgent: (agent: AgentSettings) => void
 }
@@ -430,6 +432,7 @@ export const Settings = ({
   onSaveMergeMethod,
   onSaveMergeHook,
   onSaveStreamTemplates,
+  onSaveStreamHoldRules,
   onSaveStreamEnabled,
   onSaveAgent,
 }: Props) => {
@@ -703,6 +706,8 @@ export const Settings = ({
       {list('pr')}
 
       {config.streamEnabled && <StreamTemplates templates={config.streamTemplates} onSave={onSaveStreamTemplates} />}
+
+      {config.streamEnabled && <StreamHoldRules rules={config.streamHoldRules} onSave={onSaveStreamHoldRules} />}
 
       <div className="flex flex-col gap-3">
         <div>

@@ -79,7 +79,7 @@ const doesHint = (w: Watcher, templates: FlowTemplate[]) => {
 
 // The watchers: rules that create Stream cards on their own — from what Lookout's sync finds, or from
 // a prompt a read-only agent checks. Edited as a draft and saved together. Their cards land in
-// Queued, where the risk check holds anything outward-facing for my OK.
+// Queued, where Auto-run picks them up (held for my OK only when a hold rule matches).
 export const StreamWatchers = ({ watchers, templates, repos, runs, onSave }: Props) => {
   const [draft, setDraft] = useState(watchers)
   // reset only when the saved watchers change, not when another setting rebuilds the config
@@ -95,8 +95,8 @@ export const StreamWatchers = ({ watchers, templates, repos, runs, onSave }: Pro
     <div className="flex flex-col gap-3">
       <p className="text-xs text-deck-500">
         A watcher creates cards on its own: from what Lookout's sync finds (no extra GitHub calls), or from a prompt a
-        read-only agent checks on its interval. One card per event, one at a time per PR. Cards land in Queued; the risk
-        check holds anything outward-facing for your OK.
+        read-only agent checks on its interval. One card per event, one at a time per PR. Cards land in Queued; a hold
+        rule (Settings) can keep one for your OK.
       </p>
 
       <ul className="flex flex-col gap-2">
