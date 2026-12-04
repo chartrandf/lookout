@@ -57,6 +57,7 @@ const config = (repos = [REPO, OTHER]): Config => ({
   mergeMethod: 'merge',
   streamEnabled: false,
   streamAutoRun: false,
+  streamHoldRules: '',
   streamTemplates: [],
   streamWatchers: [],
   agent: { cli: 'claude', fastModel: '', strongModel: '', workModel: '' },

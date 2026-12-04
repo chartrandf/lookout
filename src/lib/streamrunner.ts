@@ -687,14 +687,14 @@ export const cancelStreamItem = (item: StreamItem) => cancelRun(streamTaskId(ite
 
 // Auto-run: start what Queued has room for. Cheap when idle — one query, no process.
 let ticking = false
-export const tickStream = async (repos: WatchedRepo[]) => {
+export const tickStream = async (repos: WatchedRepo[], holdRules: string) => {
   if (ticking) return
   ticking = true
   try {
     for (const item of pickNext(await streamItems(), CAPS)) {
-      // a card's first start without me passes the risk check; a risky one waits for my OK instead
-      if (needsRiskCheck(item)) {
-        const risk = await assessRisk(item)
+      // with hold rules, a card's first start without me passes the risk check; a risky one waits for my OK
+      if (needsRiskCheck(item, holdRules)) {
+        const risk = await assessRisk(item, holdRules)
         if (!(await streamRiskVerdict(item.id, risk.risky, risk.reason)) || risk.risky) {
           notifyStream()
           continue

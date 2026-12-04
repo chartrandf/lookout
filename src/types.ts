@@ -193,6 +193,7 @@ export type Config = {
   mergeMethod: MergePreference // the Merge button's default strategy, when the repo allows it
   streamEnabled: boolean // Stream beta (Settings): off = no tab, nothing scheduled, no chips on PR cards
   streamAutoRun: boolean // Stream: agents pick queued cards on their own (off = only Run now starts one)
+  streamHoldRules: string // Stream: plain-text rules Auto-run holds a card for (streamrisk.ts); blank = none
   streamTemplates: FlowTemplate[] // Stream flow templates (Settings → Stream)
   streamWatchers: Watcher[] // Stream watchers: rules that create cards (Settings → Stream)
   agent: AgentSettings // which coding-agent CLI runs everything (claude by default) and its models

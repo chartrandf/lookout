@@ -1,7 +1,7 @@
 // Watchers: standing rules that turn what the sync found into Stream cards — my review was
 // requested, the author pushed after my review, my PR got a review, my PR's CI is red. A tick reads
 // what the sync already stored (tasks, my PRs, alerts): no `gh` call of its own. Created cards land
-// in Queued, where the risk check decides whether they may start without me.
+// in Queued, where my hold rules (if any) decide whether they may start without me.
 
 import type { ModelTier } from './agent'
 

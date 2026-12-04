@@ -164,6 +164,7 @@ const App = () => {
     streamEnabled: false,
     streamAutoRun: false,
     streamTemplates: [],
+    streamHoldRules: '',
     streamWatchers: [],
     agent: DEFAULT_AGENT,
   })
@@ -376,10 +377,10 @@ const App = () => {
 
   // Stream Auto-run: start queued cards whenever something changes (a card added, a run ended), plus
   // a slow heartbeat for anything missed. Off = nothing is scheduled at all.
-  const { streamAutoRun, repos: watchedRepos } = config
+  const { streamAutoRun, streamHoldRules, repos: watchedRepos } = config
   useEffect(() => {
     if (!streamOn || !streamAutoRun) return
-    const tick = () => tickStream(watchedRepos)
+    const tick = () => tickStream(watchedRepos, streamHoldRules)
     tick()
     const off = onStreamChange(tick)
     const interval = setInterval(tick, STREAM_TICK_MS)
@@ -387,7 +388,7 @@ const App = () => {
       off()
       clearInterval(interval)
     }
-  }, [streamOn, streamAutoRun, watchedRepos])
+  }, [streamOn, streamAutoRun, streamHoldRules, watchedRepos])
 
   // The `lookout` CLI pings the app's socket after it writes, so a card moved from a terminal shows
   // up at once instead of at the next sync. The event is only a hint that something changed —

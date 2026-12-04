@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/plugin-shell', () => ({
 vi.mock('./log', () => ({ errText: String, logWarn: vi.fn() }))
 
 import { Command } from '@tauri-apps/plugin-shell'
-import { assessRisk, localRisk, needsRiskCheck, parseRisk, riskText } from './streamrisk'
+import { assessRisk, needsRiskCheck, parseRisk, riskText } from './streamrisk'
 
 const card = (over: Record<string, unknown> = {}) => ({
   title: 'fix the login typo',
@@ -33,49 +33,26 @@ describe('riskText', () => {
   })
 })
 
+const RULES = 'Hold anything that opens a PR.'
+
 describe('needsRiskCheck', () => {
   it('checks a card about to start for the first time', () => {
-    expect(needsRiskCheck(card() as never)).toBe(true)
+    expect(needsRiskCheck(card() as never, RULES)).toBe(true)
+  })
+
+  it("checks nothing without hold rules: the agent's own permission mode decides each call", () => {
+    expect(needsRiskCheck(card() as never, '')).toBe(false)
+    expect(needsRiskCheck(card() as never, '  \n ')).toBe(false)
   })
 
   it('skips one I already let run, and one that has started before', () => {
-    expect(needsRiskCheck(card({ gate: 'risk-ok' }) as never)).toBe(false)
-    expect(needsRiskCheck(card({ sessionIds: ['s1'] }) as never)).toBe(false)
-    expect(needsRiskCheck(card({ stepIndex: 1 }) as never)).toBe(false)
+    expect(needsRiskCheck(card({ gate: 'risk-ok' }) as never, RULES)).toBe(false)
+    expect(needsRiskCheck(card({ sessionIds: ['s1'] }) as never, RULES)).toBe(false)
+    expect(needsRiskCheck(card({ stepIndex: 1 }) as never, RULES)).toBe(false)
   })
 
   it('skips one waking from a watch: it passed (or I allowed it) before it started waiting', () => {
-    expect(needsRiskCheck(card({ waitFor: { trigger: 'reviewed' } }) as never)).toBe(false)
-  })
-})
-
-describe('localRisk', () => {
-  it.each([
-    'create a release for the app',
-    'tag v1.2 and publish to npm',
-    'deploy the fix to production',
-    'merge PR #2 once green',
-    'push and open a PR',
-    'post a comment on #4',
-    'update the Notion card',
-    'move the Jira ticket to done',
-    'send the team a Slack message',
-    'delete the old branches',
-    'force-push the rebased branch',
-  ])('calls "%s" risky without asking', (title) => {
-    expect(localRisk(card({ title }) as never)).toMatchObject({ risky: true })
-  })
-
-  it('ignores what the task forbids ("never push", "do not merge")', () => {
-    const c = card({
-      title: 'implement card 1',
-      guidelines: 'Never push on your own. Do not merge. No deploy. Without pushing anything.',
-    })
-    expect(localRisk(c as never)).toBeNull()
-  })
-
-  it('leaves plain local work to Haiku', () => {
-    expect(localRisk(card({ title: 'implement card 1 with tests' }) as never)).toBeNull()
+    expect(needsRiskCheck(card({ waitFor: { trigger: 'reviewed' } }) as never, RULES)).toBe(false)
   })
 })
 
@@ -100,15 +77,25 @@ describe('assessRisk', () => {
     execute.mockResolvedValue({ code: 0, stdout: '{"risk":"safe","reason":"local only"}', stderr: '' })
   })
 
-  it('answers locally for an obvious one, without calling Haiku', async () => {
-    expect(await assessRisk(card({ title: 'deploy to prod' }) as never)).toMatchObject({ risky: true })
-    expect(Command.create).not.toHaveBeenCalled()
+  it('hands Haiku my rules with the task', async () => {
+    await assessRisk(card({ title: 'open a PR for the fix, unique 0' }) as never, RULES)
+    const args = vi.mocked(Command.create).mock.calls[0][1] as string[]
+    const prompt = args[args.indexOf('-p') + 1]
+    expect(prompt).toContain(RULES)
+    expect(prompt).toContain('open a PR for the fix, unique 0')
+  })
+
+  it('asks again once my rules change', async () => {
+    const c = card({ title: 'rename a helper in utils, unique 3' })
+    await assessRisk(c as never, RULES)
+    await assessRisk(c as never, 'Hold anything that touches the database.')
+    expect(Command.create).toHaveBeenCalledTimes(2)
   })
 
   it('asks Haiku with no tools and no saved session, and remembers the answer for the same task', async () => {
     const c = card({ title: 'rename a helper in utils, unique 1' })
-    expect(await assessRisk(c as never)).toEqual({ risky: false, reason: 'local only' })
-    expect(await assessRisk(c as never)).toEqual({ risky: false, reason: 'local only' })
+    expect(await assessRisk(c as never, RULES)).toEqual({ risky: false, reason: 'local only' })
+    expect(await assessRisk(c as never, RULES)).toEqual({ risky: false, reason: 'local only' })
     expect(Command.create).toHaveBeenCalledTimes(1)
     const args = vi.mocked(Command.create).mock.calls[0][1] as string[]
     expect(args).toEqual(expect.arrayContaining(['--model', 'haiku', '--tools', '', '--no-session-persistence']))
@@ -117,7 +104,7 @@ describe('assessRisk', () => {
   it('fails closed when claude fails, and does not remember that', async () => {
     execute.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'rate limited' })
     const c = card({ title: 'rename a helper in utils, unique 2' })
-    expect(await assessRisk(c as never)).toMatchObject({ risky: true })
-    expect(await assessRisk(c as never)).toEqual({ risky: false, reason: 'local only' })
+    expect(await assessRisk(c as never, RULES)).toMatchObject({ risky: true })
+    expect(await assessRisk(c as never, RULES)).toEqual({ risky: false, reason: 'local only' })
   })
 })

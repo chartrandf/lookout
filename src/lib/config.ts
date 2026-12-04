@@ -93,6 +93,8 @@ export const getConfig = async (): Promise<Config> => {
     // off by default: a beta under development, switched on in Settings
     streamEnabled: (await s.get<boolean>('streamEnabled')) ?? false,
     streamAutoRun: (await s.get<boolean>('streamAutoRun')) ?? true,
+    // blank by default: the agent's permission mode judges each call; rules hold a card before it starts
+    streamHoldRules: (await s.get<string>('streamHoldRules')) ?? '',
     // the shipped flows until I save my own; a stored list is read as is (steps re-validated)
     streamTemplates: readTemplates(await s.get<unknown>('streamTemplates')),
     streamWatchers: readWatchers(await s.get<unknown>('streamWatchers')),
@@ -167,6 +169,11 @@ export const setStreamEnabled = async (streamEnabled: boolean) => {
 export const setStreamAutoRun = async (streamAutoRun: boolean) => {
   const s = await getStore()
   await s.set('streamAutoRun', streamAutoRun)
+}
+
+export const setStreamHoldRules = async (streamHoldRules: string) => {
+  const s = await getStore()
+  await s.set('streamHoldRules', streamHoldRules)
 }
 
 export const setOpenInBrowser = async (openInBrowser: boolean) => {
