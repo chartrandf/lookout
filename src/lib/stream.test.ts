@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { StreamItem, StreamStatus } from '../types'
 import {
   applyStreamAction,
+  cardPr,
   columnOf,
   dropStatus,
   dumpRef,
@@ -521,5 +522,27 @@ describe('isNoMove', () => {
     expect(isNoMove(col, 'c', 'a')).toBe(false)
     expect(isNoMove(col, 'a', null)).toBe(false)
     expect(isNoMove(col, 'x', 'a')).toBe(false)
+  })
+})
+
+describe('cardPr', () => {
+  const item = { repo: 'acme/api', refKind: null, ref: null }
+  const said = (text: string, kind = 'result') => ({ kind, text })
+
+  it('is the PR the card was made for', () => {
+    expect(cardPr({ ...item, refKind: 'pr', ref: 'acme/web#3' }, [])).toBe('acme/web#3')
+  })
+
+  it("else the last PR the agent reported in the card's project", () => {
+    const events = [
+      said('Opened https://github.com/acme/api/pull/7 as a draft.'),
+      said('Done: https://github.com/acme/api/pull/8 is ready for review.'),
+    ]
+    expect(cardPr(item, events)).toBe('acme/api#8')
+  })
+
+  it("ignores another project's PR, and what I wrote myself", () => {
+    expect(cardPr(item, [said('see https://github.com/acme/web/pull/2')])).toBeNull()
+    expect(cardPr(item, [said('look at https://github.com/acme/api/pull/2', 'reply')])).toBeNull()
   })
 })

@@ -4,7 +4,7 @@ import { editStreamItem, streamEvents } from '../lib/db'
 import { resumeInGhostty } from '../lib/ghostty'
 import { logError } from '../lib/log'
 import { getRuns, subscribeRuns } from '../lib/runs'
-import { projectGateTarget, prRefOf, STATUS_LABEL, type StreamActionId, streamActions } from '../lib/stream'
+import { cardPr, projectGateTarget, prRefOf, STATUS_LABEL, type StreamActionId, streamActions } from '../lib/stream'
 import { nextStepOf } from '../lib/streamnext'
 import {
   acceptProposal,
@@ -18,6 +18,7 @@ import { proposalOf } from '../lib/streamshape'
 import { TRIGGERS, type Trigger, waitingLabel } from '../lib/streamwatch'
 import { messageTime } from '../lib/time'
 import type { StreamEvent, StreamItem } from '../types'
+import { ActionIcon } from './ActionIcon'
 import { CardMenuPopover, MENU_WIDTH } from './CardMenu'
 import { CloseButton } from './CloseButton'
 import { Dropdown } from './Dropdown'
@@ -40,6 +41,9 @@ type Props = {
   onProject: (item: StreamItem, repo: string) => void
   onEdited: () => void
   onClose: () => void
+  prCardOf: (ref: string) => string | null // the Lookout card synced for a PR (owner/repo#n), if any
+  onOpenPr: (cardId: string) => void // open that PR card's panel, with a way back here
+  instant?: boolean // back from that PR panel: in place, no slide-in
 }
 
 // who did it, at a glance: the tracking trail of an item
@@ -110,7 +114,20 @@ export const RefChip = ({ item }: { item: StreamItem }) => {
 
 // An item's side panel, a dispatch thread: its trail, the agent's live output, the result I
 // review, and a composer to answer into the same session.
-export const StreamPanel = ({ item, version, repos, onAction, onRun, busy, onProject, onEdited, onClose }: Props) => {
+export const StreamPanel = ({
+  item,
+  version,
+  repos,
+  onAction,
+  onRun,
+  busy,
+  onProject,
+  onEdited,
+  onClose,
+  prCardOf,
+  onOpenPr,
+  instant,
+}: Props) => {
   const [title, setTitle] = useState(item.title)
   // notes are hidden for now (no clear use in the thread yet); edits keep what is stored
   const body = item.body ?? ''
@@ -122,6 +139,9 @@ export const StreamPanel = ({ item, version, repos, onAction, onRun, busy, onPro
   const canReply = !!session && !!item.checkout && item.status !== 'running'
   const lastResultAt = events.map((e) => e.kind).lastIndexOf('result')
   const next = nextStepOf(events) // Haiku's suggested next step for the latest result
+  // the PR this card is about, once Lookout's sync has a card for it: "See PR" opens that card
+  const pr = cardPr(item, events)
+  const prCard = pr ? prCardOf(pr) : null
   // why the risk check held it: its last verdict in the trail
   const riskReason =
     events
@@ -214,7 +234,7 @@ export const StreamPanel = ({ item, version, repos, onAction, onRun, busy, onPro
   }
 
   return (
-    <SidePanel onClose={onClose}>
+    <SidePanel onClose={onClose} instant={instant}>
       {({ close }) => (
         <>
           <div className="flex shrink-0 items-start gap-2 border-b border-deck-800 p-4">
@@ -269,6 +289,21 @@ export const StreamPanel = ({ item, version, repos, onAction, onRun, busy, onPro
             )}
             <CloseButton onClick={close} />
           </div>
+
+          {pr && prCard && (
+            // the PR panel's action row, same look: the card's PR, opened in place
+            <div className="flex flex-wrap justify-end gap-2 border-b border-deck-800 px-4 py-2">
+              <button
+                type="button"
+                onClick={() => onOpenPr(prCard)}
+                className="cursor-pointer rounded-md bg-grass-600 px-3 py-1.5 text-sm hover:bg-grass-500"
+              >
+                <span className="flex items-center gap-1.5">
+                  <ActionIcon name="git-pull-request" /> See PR #{pr.split('#')[1]}
+                </span>
+              </button>
+            </div>
+          )}
 
           <div ref={threadRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
             {item.gate === 'risk' && item.status === 'needs_review' && (

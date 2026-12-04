@@ -239,6 +239,19 @@ export const prRefOf = (ref: string): { repo: string; number: number; url: strin
   return { repo: m[1], number: Number(m[2]), url: `https://github.com/${m[1]}/pull/${m[2]}` }
 }
 
+// The PR a card is about: the one it was made for, else the last one its agent reported in the card's
+// project (a card that opened its own PR). owner/repo#n, or null.
+export const cardPr = (
+  item: Pick<StreamItem, 'repo' | 'refKind' | 'ref'>,
+  events: { kind: string; text: string | null }[],
+): string | null => {
+  if (item.refKind === 'pr' && item.ref) return item.ref
+  for (const e of events.filter((x) => x.kind === 'result').reverse())
+    for (const m of [...(e.text ?? '').matchAll(new RegExp(PR_URL, 'g'))].reverse())
+      if (m[1].toLowerCase() === item.repo.toLowerCase()) return `${item.repo}#${m[2]}`
+  return null
+}
+
 export type DumpItem = {
   title: string
   repo: string | null // null: no tag, no picked project — Haiku guesses

@@ -15,6 +15,7 @@ type Props = {
   minWidth?: number
   // Esc handler: return true to consume the key (panel stays open, e.g. an inner overlay closes first)
   onEscape?: () => boolean
+  instant?: boolean // swapped in for another panel (Stream card ↔ its PR): already open, no slide-in
 }
 
 const DEFAULT_MIN = 440
@@ -22,8 +23,8 @@ const defaultWidth = () => Math.max(window.innerWidth * 0.5, 440) // half the wi
 
 // Right-side slide-in drawer: backdrop blur, slide transition, Esc-to-close and drag-to-resize width.
 // The chrome shared by every panel; callers render their own header/body via the children render-prop.
-export const SidePanel = ({ onClose, children, initialWidth, minWidth = DEFAULT_MIN, onEscape }: Props) => {
-  const [shown, setShown] = useState(false) // drives slide-in/out + backdrop fade
+export const SidePanel = ({ onClose, children, initialWidth, minWidth = DEFAULT_MIN, onEscape, instant }: Props) => {
+  const [shown, setShown] = useState(!!instant) // drives slide-in/out + backdrop fade
   const [width, setWidth] = useState(() => initialWidth ?? defaultWidth())
   const resizing = useRef(false)
 

@@ -63,6 +63,7 @@ type Props = {
   onRefresh?: (summary: TimelineSummary) => void
   expandChecks?: boolean // opened from the card's CI badge: unfold the failing checks
   onOpenStream?: (itemId: string) => void // a Stream entry in the history: open that card on the Stream board
+  onBack?: () => void // opened from a Stream card's "See PR": back to that card
 }
 
 type ReplyBoxProps = {
@@ -571,6 +572,7 @@ export const SessionPanel = ({
   onRefresh,
   expandChecks = false,
   onOpenStream,
+  onBack,
 }: Props) => {
   const isPr = variant === 'pr'
   const [input, setInput] = useState('')
@@ -1077,12 +1079,13 @@ export const SessionPanel = ({
   const openLink = (url: string, external: boolean) => openPrWindow(url, task.repo, task.prNumber, external)
 
   return (
-    <SidePanel onClose={onClose} onEscape={onEscape}>
+    <SidePanel onClose={onClose} onEscape={onEscape} instant={!!onBack}>
       {({ close, widen }) => (
         <>
           <div className="border-b border-deck-800 px-4 py-3">
             {/* GitHub's hovercard line: repo#number, the copy icon slides in on row hover */}
             <div className="group/url flex items-center gap-2">
+              {onBack && <BackButton onClick={onBack} title="Back to the Stream card" />}
               <span className="shrink-0 text-xs text-deck-500">
                 <PrLink
                   url={task.prUrl}

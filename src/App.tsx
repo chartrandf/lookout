@@ -98,7 +98,7 @@ import {
 } from './lib/runs'
 import { isChatSession, sessionCwd } from './lib/sessions'
 import { advanceStage } from './lib/stages'
-import { streamCardsByRef } from './lib/stream'
+import { prRefOf, streamCardsByRef } from './lib/stream'
 import { digestOf, waitingCount } from './lib/streamdigest'
 import {
   checkWatching,
@@ -304,7 +304,9 @@ const App = () => {
     if (!streamOn && (view === 'stream' || view === 'automation')) setView(TAB_ORDER[0].view)
   }, [streamOn, view])
   // a Stream entry clicked in a PR's history: switch to Stream and open that card there
-  const [streamOpen, setStreamOpen] = useState<{ id: string; at: number } | null>(null)
+  const [streamOpen, setStreamOpen] = useState<{ id: string; at: number; instant?: boolean } | null>(null)
+  // a PR panel opened from a Stream card's "See PR": its back arrow returns to that card
+  const [prFromStream, setPrFromStream] = useState<{ taskId: string; itemId: string } | null>(null)
   const viewRef = useRef(view)
   viewRef.current = view
 
@@ -740,6 +742,18 @@ const App = () => {
   const panelPr = panelTaskId ? (myPrs.find((p) => p.id === panelTaskId) ?? null) : null
   const panelIsPr = !panelReviewTask && !!panelPr
   const panelTask = panelReviewTask ?? (panelPr ? myPrToTask(panelPr) : null)
+  const backToStream = prFromStream && prFromStream.taskId === panelTaskId ? prFromStream.itemId : null
+
+  // the PR board card the sync made for owner/repo#n: my own PR, else one I review
+  const prCardOf = (ref: string) => {
+    const pr = prRefOf(ref)
+    if (!pr) return null
+    return (
+      myPrs.find((p) => p.repo === pr.repo && p.number === pr.number)?.id ??
+      tasks.find((t) => t.repo === pr.repo && t.prNumber === pr.number)?.id ??
+      null
+    )
+  }
 
   const discoveredCount = tasks.filter((t) => t.stage === 'discovered' && t.prState === 'open' && !t.seen).length
   const attentionCount =
@@ -909,6 +923,11 @@ const App = () => {
             repos={config.repos}
             autoRun={config.streamAutoRun}
             openRequest={streamOpen}
+            prCardOf={prCardOf}
+            onOpenPr={(taskId, itemId) => {
+              setPrFromStream({ taskId, itemId })
+              setPanelTaskId(taskId)
+            }}
             templates={config.streamTemplates}
             onSaveTemplates={async (templates) => {
               await setStreamTemplates(templates)
@@ -1043,6 +1062,15 @@ const App = () => {
             setView('stream')
             setStreamOpen({ id, at: Date.now() })
           }}
+          onBack={
+            backToStream
+              ? () => {
+                  setPanelTaskId(null)
+                  setPrFromStream(null)
+                  setStreamOpen({ id: backToStream, at: Date.now(), instant: true })
+                }
+              : undefined
+          }
           task={panelTask}
           run={getRun(panelTask.id)}
           me={config.githubUser}

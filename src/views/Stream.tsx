@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CardMenuPopover, MENU_WIDTH } from '../components/CardMenu'
 import { CloseButton } from '../components/CloseButton'
 import { type Confirm, ConfirmDialog } from '../components/ConfirmDialog'
@@ -61,9 +61,12 @@ type Props = {
   repos: WatchedRepo[]
   autoRun: boolean // agents pick queued cards on their own
   onAutoRun: (on: boolean) => void
-  openRequest: { id: string; at: number } | null // open this card (a new `at` reopens the same one)
+  // open this card (a new `at` reopens the same one); instant: back from its PR panel, no slide-in
+  openRequest: { id: string; at: number; instant?: boolean } | null
   templates: FlowTemplate[] // flow templates for the dump's picker (the 🌊 side panel edits them)
   onSaveTemplates: (templates: FlowTemplate[]) => void
+  prCardOf: (ref: string) => string | null // the PR board card synced for owner/repo#n
+  onOpenPr: (cardId: string, itemId: string) => void // open it (App's PR panel), back returns to the item
 }
 
 // statuses whose column already says it all get no tag
@@ -482,13 +485,23 @@ const Dump = ({
   )
 }
 
-export const Stream = ({ repos, autoRun, onAutoRun, openRequest, templates, onSaveTemplates }: Props) => {
+export const Stream = ({
+  repos,
+  autoRun,
+  onAutoRun,
+  openRequest,
+  templates,
+  onSaveTemplates,
+  prCardOf,
+  onOpenPr,
+}: Props) => {
   const [flowsPanel, setFlowsPanel] = useState(false) // the 🌊 flows, edited as a draft side panel
   const [items, setItems] = useState<StreamItem[]>([])
   const [version, setVersion] = useState(0) // bumped after every write: the open panel re-reads its feed
   const [openId, setOpenId] = useState<string | null>(null)
-  // a Stream entry clicked in a PR's history (App): open that card here
-  useEffect(() => {
+  // a Stream entry clicked in a PR's history (App): open that card here. Before paint, so back from
+  // its PR panel never shows a frame with no panel at all.
+  useLayoutEffect(() => {
     if (openRequest) setOpenId(openRequest.id)
   }, [openRequest])
   const [confirm, setConfirm] = useState<Confirm | null>(null)
@@ -800,6 +813,12 @@ export const Stream = ({ repos, autoRun, onAutoRun, openRequest, templates, onSa
           onProject={(x, repo) => write(() => setStreamProject(x, repo, 'me'), 'set stream project')}
           onEdited={reload}
           onClose={() => setOpenId(null)}
+          prCardOf={prCardOf}
+          instant={!!openRequest?.instant && openRequest.id === open.id}
+          onOpenPr={(cardId) => {
+            setOpenId(null)
+            onOpenPr(cardId, open.id)
+          }}
         />
       )}
       {flowsPanel && (
