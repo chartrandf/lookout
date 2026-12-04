@@ -246,18 +246,20 @@ export const StreamPanel = ({
                 className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-base font-medium text-white hover:border-deck-700 focus:border-deck-500 focus:outline-none"
               />
               <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1 text-xs text-deck-400">
-                <Dropdown
-                  value={item.repo}
-                  options={[
-                    ...(item.repo ? [] : [{ value: '', label: 'no project yet' }]),
-                    ...repos.map((r) => ({ value: r, label: r })),
-                  ]}
-                  onChange={(r) => r && onProject(item, r)}
-                  disabled={item.status === 'running'}
-                  label="Project"
-                  align="left"
-                  className="rounded border border-transparent px-1 py-0.5 text-deck-300 hover:border-deck-700"
-                />
+                {/* the project is picked once, while the card has none: after that it's fixed */}
+                {item.repo ? (
+                  <span className="px-1 py-0.5 text-deck-300">{item.repo}</span>
+                ) : (
+                  <Dropdown
+                    value=""
+                    options={[{ value: '', label: 'no project yet' }, ...repos.map((r) => ({ value: r, label: r }))]}
+                    onChange={(r) => r && onProject(item, r)}
+                    disabled={item.status === 'running'}
+                    label="Project"
+                    align="left"
+                    className="rounded border border-transparent px-1 py-0.5 text-deck-300 hover:border-deck-700"
+                  />
+                )}
                 <RefChip item={item} />
                 <span className="rounded bg-deck-700 px-1 py-0.5">{STATUS_LABEL[item.status]}</span>
                 <span title={`created by ${item.createdBy}`}>{actorIcon(item.createdBy)}</span>
