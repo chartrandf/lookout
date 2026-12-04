@@ -109,7 +109,12 @@ export const StreamWatchers = ({ watchers, templates, repos, runs, onSave }: Pro
                 aria-checked={w.enabled}
                 aria-label={`${w.name}: ${w.enabled ? 'on' : 'off'}`}
                 title={w.enabled ? 'On: it runs on its interval' : 'Off: it never runs'}
-                onClick={() => patch(w.id, (x) => ({ ...x, enabled: !x.enabled }))}
+                onClick={() => {
+                  // a switch reads as instant: saved at once, unless other edits wait for Save watchers
+                  const next = draft.map((x) => (x.id === w.id ? { ...x, enabled: !x.enabled } : x))
+                  if (dirty) setDraft(next)
+                  else onSave(next)
+                }}
                 className={`relative h-4 w-7 shrink-0 cursor-pointer rounded-full transition-colors ${w.enabled ? 'bg-grass-500' : 'bg-deck-600'}`}
               >
                 <span
