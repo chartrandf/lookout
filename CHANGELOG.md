@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.10 — 2026-12-05
+
+- [NEW] See PR button opens the PR card
+- [NEW] Stream hold rules in settings, blank by default with auto mode
+- [NEW] Type - then > in any text field to get the arrow character
+- [FIX] Project stays fixed once set
+- [FIX] Watcher on/off switch saves immediately
+
 ## v0.5.9 — 2026-11-12
 
 - [NEW] PR board lanes grouped by repository; stream view on right
