@@ -323,11 +323,13 @@ export const syncAll = async (): Promise<ReviewTask[]> => {
         continue
       }
     }
-    if (t.stage === 'done') continue // Done is terminal: an approval, a merge, or a manual park
+    // Done is terminal: an approval, a merge, or a manual park. Its open PR's red build still shows,
+    // so the badges are refreshed, but the column and alerts are no longer derived.
+    const done = t.stage === 'done'
 
     // watch boarded PRs: refresh the activity/CI badges, re-derive the column from the PR's facts,
     // and re-derive this PR's alerts
-    if (ACTIVE_STAGES.has(t.stage) && polledRepos.has(t.repo) && openIds.has(t.id)) {
+    if ((ACTIVE_STAGES.has(t.stage) || done) && polledRepos.has(t.repo) && openIds.has(t.id)) {
       try {
         const updatedAt = repoSeen.get(t.repo)?.updatedAt.get(t.prNumber)
         const seen = exchangeSeen.get(t.id)
@@ -337,9 +339,10 @@ export const syncAll = async (): Promise<ReviewTask[]> => {
         if (!reuse) {
           exchangeSeen.set(t.id, { updatedAt: updatedAt ?? '', x, at: Date.now() })
           const baseline = t.activityCount === null // first fetch: set silently
-          const isNew = !baseline && x.count > (t.activityCount ?? 0)
+          const isNew = !done && !baseline && x.count > (t.activityCount ?? 0) // Done never asks for attention
           await setActivity(t.id, x.count, x.ciState, isNew, x.ciChecks, x.conflicts)
         }
+        if (done) continue
         if (x.ciState === 'fail' && t.snoozed) await setSnoozed(t.id, false) // a red build wakes a hidden card
         const stage = deriveStage(t.stage, {
           hasSession: t.sessionIds.length > 0 || t.reviewFiles.length > 0,

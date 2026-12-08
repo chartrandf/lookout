@@ -409,6 +409,31 @@ describe('syncAll — a PR I engaged with', () => {
     expect(setStage).toHaveBeenCalledWith(ID, 'reviewed')
   })
 
+  // the board still shows a Done card's red build while its PR is open: a re-run going green clears it
+  it("refreshes a Done card's CI while its PR is open, without moving it or flagging new activity", async () => {
+    const done = task({
+      id: ID,
+      prNumber: 2,
+      stage: 'done',
+      activityCount: 1,
+      ciState: 'fail',
+      ciChecks: { failed: 1, passed: 6, total: 9 },
+    })
+    vi.mocked(allTasks).mockResolvedValue([done])
+    const green = { failed: 0, passed: 9, total: 9 }
+    vi.mocked(fetchPrExchange).mockResolvedValueOnce({
+      ...exchangeSaying('2026-09-18T10:00:00Z'),
+      count: 3,
+      ciState: 'pass',
+      ciChecks: green,
+    })
+
+    await syncAll()
+
+    expect(setActivity).toHaveBeenCalledWith(ID, 3, 'pass', false, green, false)
+    expect(setStage).not.toHaveBeenCalled()
+  })
+
   it('leaves a removed card in Discovery when its activity fetch fails', async () => {
     const removed = task({ id: ID, prNumber: 2, stage: 'discovered', removedAt: '2026-09-20T10:00:00.000Z' })
     vi.mocked(allTasks).mockResolvedValue([removed])
