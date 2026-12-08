@@ -1,6 +1,27 @@
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type DiffLayout, getDiffLayout, setDiffLayout } from '../lib/config'
-import { type DiffFile, diffLines, fileMatches, parseDiff, type SplitCell, splitRows, startsOpen } from '../lib/diff'
+import {
+  Fragment,
+  type MouseEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { type DiffLayout, getDiffFolds, getDiffLayout, setDiffFolds, setDiffLayout } from '../lib/config'
+import {
+  type DiffFile,
+  diffLines,
+  type Folds,
+  fileHash,
+  fileMatches,
+  lineComment,
+  parseDiff,
+  restoreFolds,
+  type SplitCell,
+  splitRows,
+} from '../lib/diff'
 import { fetchPrDiff } from '../lib/gh'
 import { errText } from '../lib/log'
 import { chord, chordLabel } from '../lib/platform'
@@ -80,8 +101,86 @@ const STATUS_LABEL: Record<DiffFile['status'], string | null> = {
   modified: null,
 }
 
+const PICKED = 'bg-amber-400/20 text-amber-50'
+
+// The lines picked to comment on, as indexes into one file's diffLines: `at` is where a Shift+click
+// stretches the pick from
+type Pick = { file: number; at: number; from: number; to: number }
+type OnPick = (file: number, line: number, stretch: boolean) => void
+
+// Shift+click on a line number stretches the pick, not the page's text selection
+const keepText = (e: MouseEvent) => {
+  if (e.shiftKey) e.preventDefault()
+}
+
+// Under the picked lines: Enter adds the comment to the chat input behind the diff, sent from there
+// The draft lives in DiffView: stretching the pick moves the box to another row, which remounts it
+const CommentBox = ({
+  label,
+  text,
+  onText,
+  onAdd,
+  onCancel,
+}: {
+  label: string
+  text: string
+  onText: (text: string) => void
+  onAdd: (text: string) => void
+  onCancel: () => void
+}) => {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+  return (
+    // sticky: in a long-lined file the box stays in view instead of scrolling with the code
+    <div className="sticky left-0 flex max-w-xl flex-col gap-1.5 bg-deck-800 p-2 font-sans">
+      <textarea
+        ref={ref}
+        rows={2}
+        value={text}
+        onChange={(e) => onText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            onAdd(text)
+          }
+        }}
+        placeholder={`Comment on ${label}… Enter adds it to the chat`}
+        className="w-full resize-y rounded border border-deck-600 bg-deck-900 px-2 py-1 text-xs text-deck-100 outline-none placeholder:text-deck-600 focus:border-deck-500"
+      />
+      <div className="flex justify-end gap-2 text-xs">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="cursor-pointer rounded px-2 py-0.5 text-deck-400 hover:bg-deck-700 hover:text-deck-100"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => onAdd(text)}
+          disabled={!text.trim()}
+          className="cursor-pointer rounded bg-grass-600 px-2 py-0.5 text-white hover:bg-grass-500 disabled:cursor-default disabled:opacity-40"
+        >
+          Add to chat
+        </button>
+      </div>
+    </div>
+  )
+}
+
+type BodyProps = {
+  body: string[]
+  query: string
+  file: number
+  pick: Pick | null // set on the picked file only, so the others' memo holds
+  onPick: OnPick
+  box: ReactNode
+}
+
+const picked = (pick: Pick | null, i: number) => !!pick && i >= pick.from && i <= pick.to
+
 // One file's lines, numbered only once it's open: a folded file costs its header alone
-const FileBody = memo(({ body, query }: { body: string[]; query: string }) => {
+const FileBody = memo(({ body, query, file, pick, onPick, box }: BodyProps) => {
   const lines = useMemo(() => diffLines(body), [body])
   return (
     <div className="overflow-x-auto font-mono text-[11px] leading-[18px]">
@@ -94,16 +193,27 @@ const FileBody = memo(({ body, query }: { body: string[]; query: string }) => {
             </div>
           ) : (
             // biome-ignore lint/suspicious/noArrayIndexKey: a file's lines never reorder
-            <div key={i} className={`flex ${LINE_CLASS[l.kind]}`}>
-              <span className="w-10 shrink-0 select-none pr-1 text-right text-deck-600">{l.old ?? ''}</span>
-              <span className="w-10 shrink-0 select-none pr-1 text-right text-deck-600">{l.new ?? ''}</span>
-              <span className="w-4 shrink-0 select-none text-center">
-                {l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}
-              </span>
-              <span className="whitespace-pre pr-4">
-                <Marked text={l.text} query={query} />
-              </span>
-            </div>
+            <Fragment key={i}>
+              <div className={`flex ${picked(pick, i) ? PICKED : LINE_CLASS[l.kind]}`}>
+                <button
+                  type="button"
+                  onMouseDown={keepText}
+                  onClick={(e) => onPick(file, i, e.shiftKey)}
+                  title="Comment on this line (Shift+click: a range)"
+                  className="flex shrink-0 cursor-pointer select-none text-deck-600 hover:text-deck-200"
+                >
+                  <span className="w-10 pr-1 text-right">{l.old ?? ''}</span>
+                  <span className="w-10 pr-1 text-right">{l.new ?? ''}</span>
+                </button>
+                <span className="w-4 shrink-0 select-none text-center">
+                  {l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}
+                </span>
+                <span className="whitespace-pre pr-4">
+                  <Marked text={l.text} query={query} />
+                </span>
+              </div>
+              {i === pick?.to && box}
+            </Fragment>
           ),
         )}
       </div>
@@ -111,26 +221,55 @@ const FileBody = memo(({ body, query }: { body: string[]; query: string }) => {
   )
 })
 
-const Cell = ({ cell, query }: { cell: SplitCell | null; query: string }) => (
-  <>
-    <span className={`select-none pr-1 text-right text-deck-600 ${cell ? LINE_CLASS[cell.kind] : 'bg-deck-800/60'}`}>
-      {cell?.n ?? ''}
-    </span>
-    {/* split halves wrap instead of scrolling: two scrollbars per file would drift apart */}
-    <span className={`whitespace-pre-wrap break-all pr-2 ${cell ? LINE_CLASS[cell.kind] : 'bg-deck-800/60'}`}>
-      {cell && (
-        <>
-          {cell.kind === 'add' ? '+' : cell.kind === 'del' ? '-' : ' '}
-          <Marked text={cell.text} query={query} />
-        </>
+const Cell = ({
+  cell,
+  query,
+  pick,
+  onPick,
+}: {
+  cell: SplitCell | null
+  query: string
+  pick: Pick | null
+  onPick: (line: number, stretch: boolean) => void
+}) => {
+  const tone = !cell ? 'bg-deck-800/60' : picked(pick, cell.i) ? PICKED : LINE_CLASS[cell.kind]
+  return (
+    <>
+      {cell ? (
+        <button
+          type="button"
+          onMouseDown={keepText}
+          onClick={(e) => onPick(cell.i, e.shiftKey)}
+          title="Comment on this line (Shift+click: a range)"
+          className={`cursor-pointer select-none pr-1 text-right text-deck-600 hover:text-deck-200 ${tone}`}
+        >
+          {cell.n}
+        </button>
+      ) : (
+        <span className={tone} />
       )}
-    </span>
-  </>
-)
+      {/* split halves wrap instead of scrolling: two scrollbars per file would drift apart */}
+      <span className={`whitespace-pre-wrap break-all pr-2 ${tone}`}>
+        {cell && (
+          <>
+            {cell.kind === 'add' ? '+' : cell.kind === 'del' ? '-' : ' '}
+            <Marked text={cell.text} query={query} />
+          </>
+        )}
+      </span>
+    </>
+  )
+}
 
 // Side by side: removed lines left, their replacements right
-const SplitBody = memo(({ body, query }: { body: string[]; query: string }) => {
+const SplitBody = memo(({ body, query, file, pick, onPick, box }: BodyProps) => {
   const rows = useMemo(() => splitRows(diffLines(body)), [body])
+  // the comment box goes under the last row holding a picked line, on either side
+  let boxAt = -1
+  rows.forEach((r, i) => {
+    if (r.kind === 'pair' && [r.left, r.right].some((c) => c && picked(pick, c.i))) boxAt = i
+  })
+  const pickLine = (line: number, stretch: boolean) => onPick(file, line, stretch)
   return (
     <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)] font-mono text-[11px] leading-[18px]">
       {rows.map((r, i) =>
@@ -142,8 +281,9 @@ const SplitBody = memo(({ body, query }: { body: string[]; query: string }) => {
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a file's rows never reorder
           <div key={i} className="contents">
-            <Cell cell={r.left} query={query} />
-            <Cell cell={r.right} query={query} />
+            <Cell cell={r.left} query={query} pick={pick} onPick={pickLine} />
+            <Cell cell={r.right} query={query} pick={pick} onPick={pickLine} />
+            {i === boxAt && <div className="col-span-4">{box}</div>}
           </div>
         ),
       )}
@@ -153,20 +293,29 @@ const SplitBody = memo(({ body, query }: { body: string[]; query: string }) => {
 
 const FileBlock = ({
   file,
+  index,
   open,
   layout,
   query,
+  pick,
+  onPick,
+  box,
   onToggle,
   anchor,
 }: {
   file: DiffFile
+  index: number
   open: boolean
   layout: DiffLayout
   query: string
+  pick: Pick | null
+  onPick: OnPick
+  box: ReactNode
   onToggle: () => void
   anchor: (el: HTMLDivElement | null) => void
 }) => {
   const status = STATUS_LABEL[file.status]
+  const body = { body: file.body, query, file: index, pick, onPick, box }
   return (
     // shrink-0: overflow-hidden drops a flex item's min height, so files squeezed to fit instead of scrolling
     <div ref={anchor} className="shrink-0 overflow-hidden rounded-md border border-deck-700">
@@ -194,9 +343,9 @@ const FileBlock = ({
           <p className="px-3 py-2 text-xs text-deck-500">Binary file not shown</p>
         ) : file.body.length ? (
           layout === 'split' ? (
-            <SplitBody body={file.body} query={query} />
+            <SplitBody {...body} />
           ) : (
-            <FileBody body={file.body} query={query} />
+            <FileBody {...body} />
           )
         ) : (
           <p className="px-3 py-2 text-xs text-deck-500">No content change</p>
@@ -206,10 +355,30 @@ const FileBlock = ({
 }
 
 // The PR's file changes, over the panel. Fetched when opened, never by the sync or the panel itself.
-export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: number; onBack: () => void }) => {
+// A comment on picked lines goes to the panel's chat input (onComment), behind the diff.
+export const DiffView = ({
+  repo,
+  prNumber,
+  onBack,
+  onComment,
+}: {
+  repo: string
+  prNumber: number
+  onBack: () => void
+  onComment: (text: string) => void
+}) => {
   const [files, setFiles] = useState<DiffFile[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<Set<number>>(new Set())
+  const prKey = `${repo}#${prNumber}`
+  const folds = useRef<Folds>({}) // the files folded by hand, kept across openings of this PR's diff
+  const [pick, setPick] = useState<Pick | null>(null)
+  const pickRef = useRef(pick)
+  pickRef.current = pick
+  // Esc drops the pick only while its box shows: not in a folded file, nor one find filtered out
+  const pickInViewRef = useRef(false)
+  const [draft, setDraft] = useState('')
+  const [commented, setCommented] = useState(0) // comments added to the chat input since opened
   const [layout, setLayout] = useState<DiffLayout>('unified')
   // the find bar: a query over paths and content, and which matching file is in view
   const [findOpen, setFindOpen] = useState(false)
@@ -234,12 +403,20 @@ export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: n
     let live = true
     setFiles(null)
     setError(null)
-    fetchPrDiff(repo, prNumber)
-      .then((text) => {
+    setPick(null)
+    setDraft('')
+    const key = `${repo}#${prNumber}`
+    Promise.all([fetchPrDiff(repo, prNumber), getDiffFolds(key).catch((): Folds => ({}))]) // unreadable: no folds
+      .then(([text, saved]) => {
         if (!live) return
         const parsed = parseDiff(text)
+        const restored = restoreFolds(parsed, saved)
+        folds.current = restored.folds
         setFiles(parsed)
-        setOpen(new Set(parsed.flatMap((f, i) => (startsOpen(f, parsed.length) ? [i] : []))))
+        setOpen(restored.open)
+        // a changed or gone file's fold was dropped: store what still stands
+        if (Object.keys(restored.folds).length !== Object.keys(saved).length)
+          setDiffFolds(key, restored.folds).catch(() => {})
       })
       .catch((e) => live && setError(errText(e)))
     return () => {
@@ -247,12 +424,40 @@ export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: n
     }
   }, [repo, prNumber])
 
-  const toggle = (i: number) =>
+  // a fold by hand is remembered against the file's content, an unfold forgets it
+  const toggle = (i: number) => {
+    const f = files?.[i]
+    if (!f) return
+    const { [f.path]: _, ...rest } = folds.current
+    folds.current = open.has(i) ? { ...rest, [f.path]: fileHash(f) } : rest
+    setDiffFolds(prKey, folds.current).catch(() => {})
     setOpen((s) => {
       const next = new Set(s)
       if (!next.delete(i)) next.add(i)
       return next
     })
+  }
+
+  // click picks a line, Shift+click stretches the pick within the same file and keeps the draft
+  const pickLine = useCallback<OnPick>((file, line, stretch) => {
+    const p = pickRef.current
+    if (stretch && p?.file === file) return setPick({ ...p, from: Math.min(p.at, line), to: Math.max(p.at, line) })
+    setPick({ file, at: line, from: line, to: line })
+    setDraft('')
+  }, [])
+
+  const dropPick = () => {
+    setPick(null)
+    setDraft('')
+  }
+
+  const addComment = (text: string) => {
+    const f = pick && files?.[pick.file]
+    if (!pick || !f || !text.trim()) return
+    onComment(lineComment(f.path, diffLines(f.body).slice(pick.from, pick.to + 1), text))
+    setCommented((n) => n + 1)
+    dropPick()
+  }
 
   const closeFind = useCallback(() => {
     setFindOpen(false)
@@ -267,7 +472,8 @@ export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: n
   }, [])
 
   // ⌘F on macOS, Ctrl+F on Linux: this listener is mounted and removed with the diff, so the
-  // chord never opens find anywhere else in the app. Esc closes the bar instead of the diff.
+  // chord never opens find anywhere else in the app. Esc drops the line pick, then closes the bar,
+  // before it closes the diff.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (chord(e, 'f')) {
@@ -276,10 +482,13 @@ export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: n
         openFind()
         return
       }
-      if (e.key === 'Escape' && findOpen) {
+      if (e.key === 'Escape' && (pickInViewRef.current || findOpen)) {
         e.preventDefault()
         e.stopPropagation()
-        closeFind()
+        if (pickInViewRef.current) {
+          setPick(null)
+          setDraft('')
+        } else closeFind()
       }
     }
     window.addEventListener('keydown', onKey, true)
@@ -303,6 +512,7 @@ export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: n
     const all = (files ?? []).map((_, i) => i)
     return searching ? all.filter((i) => matches[i].path || matches[i].lines > 0) : all
   }, [files, matches, searching])
+  pickInViewRef.current = !!pick && open.has(pick.file) && shown.includes(pick.file)
 
   const cursor = shown.length ? Math.min(at, shown.length - 1) : 0
   const step = (d: number) => {
@@ -335,6 +545,11 @@ export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: n
         <p className="min-w-0 flex-1 truncate font-mono text-xs text-deck-400">
           {repo}#{prNumber} diff
         </p>
+        {commented > 0 && (
+          <p className="shrink-0 text-xs text-amber-200">
+            {commented} comment{commented === 1 ? '' : 's'} in the chat
+          </p>
+        )}
         {files && (
           <p className="shrink-0 text-xs text-deck-400">
             {files.length} file{files.length === 1 ? '' : 's'} <span className="text-grass-300">+{added}</span>{' '}
@@ -449,9 +664,23 @@ export const DiffView = ({ repo, prNumber, onBack }: { repo: string; prNumber: n
             <FileBlock
               key={files[i].path}
               file={files[i]}
+              index={i}
               open={open.has(i)}
               layout={layout}
               query={q}
+              pick={pick?.file === i ? pick : null}
+              onPick={pickLine}
+              box={
+                pick?.file === i && (
+                  <CommentBox
+                    label={pick.from === pick.to ? 'this line' : `${pick.to - pick.from + 1} lines`}
+                    text={draft}
+                    onText={setDraft}
+                    onAdd={addComment}
+                    onCancel={dropPick}
+                  />
+                )
+              }
               onToggle={() => toggle(i)}
               anchor={(el) => {
                 anchors.current[i] = el

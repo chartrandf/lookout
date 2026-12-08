@@ -1617,7 +1617,14 @@ export const SessionPanel = ({
               </div>
             </div>
           )}
-          {diffOpen && <DiffView repo={task.repo} prNumber={task.prNumber} onBack={() => setDiffOpen(false)} />}
+          {diffOpen && (
+            <DiffView
+              repo={task.repo}
+              prNumber={task.prNumber}
+              onBack={() => setDiffOpen(false)}
+              onComment={(c) => setInput((cur) => [cur.trim(), c].filter(Boolean).join('\n\n'))}
+            />
+          )}
           {confirm && <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />}
         </>
       )}

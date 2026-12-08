@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { diffLines, fileMatches, LARGE_FILE_LINES, MANY_FILES, parseDiff, splitRows, startsOpen } from './diff'
+import {
+  diffLines,
+  fileHash,
+  fileMatches,
+  LARGE_FILE_LINES,
+  lineComment,
+  MANY_FILES,
+  parseDiff,
+  restoreFolds,
+  splitRows,
+  startsOpen,
+} from './diff'
 
 const DIFF = `diff --git a/src/app.ts b/src/app.ts
 index 1111111..2222222 100644
@@ -121,31 +132,85 @@ describe('startsOpen', () => {
 })
 
 describe('splitRows', () => {
-  const ctx = (text: string, o: number, n: number) => ({
+  const ctx = (text: string, o: number, n: number, i: number) => ({
     kind: 'pair',
-    left: { kind: 'ctx', text, n: o },
-    right: { kind: 'ctx', text, n },
+    left: { kind: 'ctx', text, n: o, i },
+    right: { kind: 'ctx', text, n, i },
   })
 
   it('pairs a removed line with the line that replaced it, and leaves the extra add facing nothing', () => {
     expect(splitRows(diffLines(parseDiff(DIFF)[0].body))).toEqual([
       { kind: 'hunk', text: '@@ -1,3 +1,4 @@' },
-      ctx('const a = 1', 1, 1),
+      ctx('const a = 1', 1, 1, 1),
       {
         kind: 'pair',
-        left: { kind: 'del', text: 'const b = 2', n: 2 },
-        right: { kind: 'add', text: 'const b = 3', n: 2 },
+        left: { kind: 'del', text: 'const b = 2', n: 2, i: 2 },
+        right: { kind: 'add', text: 'const b = 3', n: 2, i: 3 },
       },
-      { kind: 'pair', left: null, right: { kind: 'add', text: 'const c = 4', n: 3 } },
-      ctx('export { a }', 3, 4),
+      { kind: 'pair', left: null, right: { kind: 'add', text: 'const c = 4', n: 3, i: 4 } },
+      ctx('export { a }', 3, 4, 5),
     ])
   })
 
   it('leaves an empty right side on a pure removal', () => {
     const rows = splitRows(diffLines(['@@ -1,2 +1,0 @@', '-a', '-b']))
     expect(rows.slice(1)).toEqual([
-      { kind: 'pair', left: { kind: 'del', text: 'a', n: 1 }, right: null },
-      { kind: 'pair', left: { kind: 'del', text: 'b', n: 2 }, right: null },
+      { kind: 'pair', left: { kind: 'del', text: 'a', n: 1, i: 1 }, right: null },
+      { kind: 'pair', left: { kind: 'del', text: 'b', n: 2, i: 2 }, right: null },
     ])
+  })
+})
+
+describe('restoreFolds', () => {
+  const files = parseDiff(DIFF)
+
+  it('keeps a file folded by hand folded while it is unchanged', () => {
+    const r = restoreFolds(files, { 'src/app.ts': fileHash(files[0]) })
+    expect(r.open.has(0)).toBe(false)
+    expect(r.folds).toEqual({ 'src/app.ts': fileHash(files[0]) })
+  })
+
+  it('opens a folded file that changed since, and forgets its fold', () => {
+    const r = restoreFolds(files, { 'src/app.ts': 'stale' })
+    expect(r.open.has(0)).toBe(true)
+    expect(r.folds).toEqual({})
+  })
+
+  it('opens what nobody folded the usual way, and forgets folds of files gone from the PR', () => {
+    const r = restoreFolds(files, { 'gone.ts': 'x' })
+    expect([...r.open]).toEqual(files.flatMap((f, i) => (startsOpen(f, files.length) ? [i] : [])))
+    expect(r.folds).toEqual({})
+  })
+
+  it('fingerprints a file by its content', () => {
+    expect(fileHash(files[0])).toBe(fileHash({ ...files[0] }))
+    expect(fileHash(files[0])).not.toBe(fileHash({ ...files[0], body: [...files[0].body, '+more'] }))
+  })
+})
+
+describe('lineComment', () => {
+  const lines = diffLines(parseDiff(DIFF)[0].body)
+
+  it('points at the new file lines and quotes them, then the comment', () => {
+    expect(lineComment('src/app.ts', lines.slice(2, 5), ' rename b ')).toBe(
+      'PR diff, `src/app.ts:2-3`:\n```diff\n-const b = 2\n+const b = 3\n+const c = 4\n```\nrename b',
+    )
+  })
+
+  it('points at the old file for removed lines only', () => {
+    expect(lineComment('src/app.ts', lines.slice(2, 3), 'why?')).toBe(
+      'PR diff, `src/app.ts:2` (removed, old file):\n```diff\n-const b = 2\n```\nwhy?',
+    )
+  })
+
+  it('fences the quote longer than any backtick run in it, so a quoted fence does not close it', () => {
+    const md = diffLines(['@@ -1 +1 @@', '+```ts'])
+    expect(lineComment('notes.md', md, 'ok')).toBe('PR diff, `notes.md:1`:\n````diff\n+```ts\n````\nok')
+  })
+
+  it('leaves hunk headers out of the quote', () => {
+    expect(lineComment('src/app.ts', lines.slice(0, 2), 'ok')).toBe(
+      'PR diff, `src/app.ts:1`:\n```diff\n const a = 1\n```\nok',
+    )
   })
 })

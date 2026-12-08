@@ -1,6 +1,7 @@
 import { load, type Store } from '@tauri-apps/plugin-store'
 import type { ActionButton, ButtonBoard, Config, MergeHook, MergePreference, Stage, WatchedRepo } from '../types'
 import { type AgentSettings, readAgent, setAgent } from './agent'
+import type { Folds } from './diff'
 import { readMergeHook } from './mergehook'
 import { LEGACY_STAGE_IDS } from './stages'
 import { DEFAULT_TEMPLATES, type FlowTemplate, parseSteps } from './streamflow'
@@ -112,6 +113,22 @@ export const setDiffLayout = async (layout: DiffLayout) => {
   const s = await getStore()
   await s.set('diffLayout', layout)
 }
+
+// Files folded by hand in a PR's diff, per `repo#number` (diff.ts Folds): state, not a setting
+export const getDiffFolds = async (pr: string): Promise<Folds> =>
+  (await (await getStore()).get<Record<string, Folds>>('diffFolds'))?.[pr] ?? {}
+
+// a PR with no fold left is dropped, not stored empty. Writes queue up: each reads what the last
+// one wrote, so two quick toggles can't land out of order and lose one
+let foldWrite = Promise.resolve()
+export const setDiffFolds = (pr: string, folds: Folds) =>
+  (foldWrite = foldWrite
+    .catch(() => {})
+    .then(async () => {
+      const s = await getStore()
+      const { [pr]: _, ...rest } = (await s.get<Record<string, Folds>>('diffFolds')) ?? {}
+      await s.set('diffFolds', Object.keys(folds).length ? { ...rest, [pr]: folds } : rest)
+    }))
 
 // Stream notification digest bookkeeping (streamdigest.ts): when I was last on the board, and when a
 // digest last went out. Kept out of Config — state, not a setting.

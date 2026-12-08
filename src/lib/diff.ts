@@ -96,7 +96,8 @@ export const diffLines = (body: string[]): DiffLine[] => {
   return out
 }
 
-export type SplitCell = { kind: 'add' | 'del' | 'ctx'; text: string; n: number }
+// i: the line's index in diffLines, so a cell picked in the split view is the same line as in unified
+export type SplitCell = { kind: 'add' | 'del' | 'ctx'; text: string; n: number; i: number }
 export type SplitRow =
   | { kind: 'hunk'; text: string }
   | { kind: 'pair'; left: SplitCell | null; right: SplitCell | null }
@@ -113,20 +114,20 @@ export const splitRows = (lines: DiffLine[]): SplitRow[] => {
     dels = []
     adds = []
   }
-  for (const l of lines) {
-    if (l.kind === 'del') dels.push({ kind: 'del', text: l.text, n: l.old ?? 0 })
-    else if (l.kind === 'add') adds.push({ kind: 'add', text: l.text, n: l.new ?? 0 })
+  lines.forEach((l, i) => {
+    if (l.kind === 'del') dels.push({ kind: 'del', text: l.text, n: l.old ?? 0, i })
+    else if (l.kind === 'add') adds.push({ kind: 'add', text: l.text, n: l.new ?? 0, i })
     else {
       flush()
       if (l.kind === 'hunk') rows.push(l)
       else
         rows.push({
           kind: 'pair',
-          left: { kind: 'ctx', text: l.text, n: l.old ?? 0 },
-          right: { kind: 'ctx', text: l.text, n: l.new ?? 0 },
+          left: { kind: 'ctx', text: l.text, n: l.old ?? 0, i },
+          right: { kind: 'ctx', text: l.text, n: l.new ?? 0, i },
         })
     }
-  }
+  })
   flush()
   return rows
 }
@@ -138,3 +139,47 @@ export const MANY_FILES = 30
 
 export const startsOpen = (f: DiffFile, fileCount: number) =>
   fileCount <= MANY_FILES && !f.binary && f.body.length <= LARGE_FILE_LINES
+
+// A file's content fingerprint (FNV-1a): a fold is remembered against it
+export const fileHash = (f: DiffFile) => {
+  let h = 0x811c9dc5
+  for (const line of f.body) {
+    for (let i = 0; i < line.length; i++) h = Math.imul(h ^ line.charCodeAt(i), 0x01000193)
+    h = Math.imul(h ^ 10, 0x01000193)
+  }
+  return (h >>> 0).toString(16)
+}
+
+// path → fileHash of the files folded by hand
+export type Folds = Record<string, string>
+
+// A file folded by hand stays folded next time, unless it changed since: then it opens, to be seen.
+// The rest open as startsOpen says. Returns the folds still standing: a changed or gone file's is dropped.
+export const restoreFolds = (files: DiffFile[], folds: Folds): { open: Set<number>; folds: Folds } => {
+  const open = new Set<number>()
+  const kept: Folds = {}
+  files.forEach((f, i) => {
+    const hash = fileHash(f)
+    if (folds[f.path] === hash) kept[f.path] = hash
+    else if (folds[f.path] !== undefined || startsOpen(f, files.length)) open.add(i)
+  })
+  return { open, folds: kept }
+}
+
+type CodeLine = Exclude<DiffLine, { kind: 'hunk' }>
+
+const span = (ns: number[]) => (ns[0] === ns.at(-1) ? `${ns[0]}` : `${ns[0]}-${ns.at(-1)}`)
+
+// A comment on picked diff lines, for the chat input: where they are (the new file's numbers, or the
+// old file's when only removed lines are picked) and the lines themselves, so the agent finds them
+export const lineComment = (path: string, lines: DiffLine[], text: string) => {
+  const code = lines.filter((l): l is CodeLine => l.kind !== 'hunk')
+  const added = code.flatMap((l) => (l.new === null ? [] : [l.new]))
+  const where = added.length
+    ? `\`${path}:${span(added)}\``
+    : `\`${path}:${span(code.flatMap((l) => (l.old === null ? [] : [l.old])))}\` (removed, old file)`
+  const quote = code.map((l) => `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`).join('\n')
+  // longer than any backtick run in the quote: a quoted ``` line must not close the fence
+  const fence = '`'.repeat(Math.max(3, ...(quote.match(/`+/g) ?? []).map((m) => m.length + 1)))
+  return `PR diff, ${where}:\n${fence}diff\n${quote}\n${fence}\n${text.trim()}`
+}
