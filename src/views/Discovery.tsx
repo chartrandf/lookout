@@ -303,7 +303,8 @@ export const Discovery = ({
         </div>
       </div>
 
-      {discovered.length === 0 ? (
+      {/* caught up, unless the ignored list was asked for: it lives in the columns row */}
+      {discovered.length === 0 && !(showIgnored && inScope.length > 0) ? (
         <div className="flex flex-col items-center gap-3 py-24 text-center">
           <Icon name="check-circle" size={56} />
           <p className="font-script text-3xl text-grass-300">All caught up!</p>
