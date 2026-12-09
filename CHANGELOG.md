@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.11 — 2026-12-09
+
+- [NEW] Folded files in diffs are remembered
+- [ENHANCED] Send picked diff lines to chat comments
+- [FIX] CI status refreshes on Done cards with open PR
+
 ## v0.5.10 — 2026-12-05
 
 - [NEW] See PR button opens the PR card
