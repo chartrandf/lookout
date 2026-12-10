@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react'
+import { catchStrayDrops } from '../lib/dropguard'
 import { droppedPaths, fileRefs, saveDroppedImages } from '../lib/filerefs'
 import { fuzzyFilter } from '../lib/fuzzy'
 import { errText, logWarn } from '../lib/log'
@@ -18,6 +19,7 @@ type Props = {
   menuUp?: boolean // open the suggestions above, for a field at the bottom of the screen
   inputRef?: RefObject<HTMLTextAreaElement | null>
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void // keys the open menu didn't take
+  catchDrops?: boolean // also take files dropped outside every field (the side panel's chat box)
 }
 
 // prompt placeholders filled in at run time (see lib/prompt.ts)
@@ -27,6 +29,14 @@ const PLACEHOLDERS = ['pr_id', 'branch_name']
 const COMMAND_RE = /(^|\s)(\/[\w:-]*)$/
 const FILE_RE = /(^|\s)(@[^\s@]*)$/
 const PLACEHOLDER_RE = /(<[\w_]*)$/
+
+// what a drop references: file paths, else path-less images to save; null = not files (a text drag)
+type Drop = { paths: string[]; images: File[] }
+const readDrop = (dt: DataTransfer): Drop | null => {
+  const paths = droppedPaths(dt.getData('text/uri-list'), dt.getData('text/plain'))
+  const images = paths.length === 0 ? [...dt.files].filter((f) => f.type.startsWith('image/')) : []
+  return paths.length > 0 || images.length > 0 ? { paths, images } : null
+}
 
 type Menu = { kind: 'command' | 'file' | 'placeholder'; start: number; query: string }
 
@@ -65,6 +75,7 @@ export const CommandTextarea = ({
   menuUp,
   inputRef,
   onKeyDown,
+  catchDrops,
 }: Props) => {
   const own = useRef<HTMLTextAreaElement>(null)
   const ref = inputRef ?? own
@@ -115,6 +126,42 @@ export const CommandTextarea = ({
     }
   }
 
+  // a file dropped outside every field, while this box is open: appended to the text
+  const latest = useRef({ value, onChange })
+  latest.current = { value, onChange }
+  // registered once, not per render: re-registering would put this box back on top of the stack
+  // biome-ignore lint/correctness/useExhaustiveDependencies: insertDrop reads the latest state via refs
+  useEffect(() => {
+    if (!catchDrops || disabled) return
+    return catchStrayDrops((dt) => {
+      const drop = readDrop(dt)
+      const end = latest.current.value.length
+      if (drop) insertDrop(drop, end, end)
+    })
+  }, [catchDrops, disabled])
+
+  // the refs go over `at`..`end`; a path-less image (screenshot thumbnail) is saved first
+  const insertDrop = async (drop: Drop, at: number, end: number) => {
+    const el = ref.current
+    let paths = drop.paths
+    if (drop.images.length > 0) {
+      try {
+        paths = await saveDroppedImages(drop.images)
+      } catch (err) {
+        logWarn('chat', `dropped image not saved: ${errText(err)}`)
+        return
+      }
+    }
+    const { value, onChange } = latest.current
+    const inserted = fileRefs(paths, value.slice(0, at))
+    onChange(value.slice(0, at) + inserted + value.slice(end))
+    const pos = at + inserted.length
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(pos, pos)
+    })
+  }
+
   const choose = (name: string) => {
     const el = ref.current
     if (!el || !menu) return
@@ -141,30 +188,13 @@ export const CommandTextarea = ({
           refresh(e.target)
         }}
         onClick={(e) => refresh(e.currentTarget)}
-        // a dropped file goes in as `@path` at the caret, not the bare path the webview would paste;
-        // a path-less image (screenshot thumbnail) is saved first, then referenced the same way
-        onDrop={async (e) => {
-          const paths = droppedPaths(e.dataTransfer.getData('text/uri-list'), e.dataTransfer.getData('text/plain'))
-          const files = paths.length === 0 ? [...e.dataTransfer.files] : []
-          if (paths.length === 0 && !files.some((f) => f.type.startsWith('image/'))) return
+        // a dropped file goes in as `@path` at the caret, not the bare path the webview would paste
+        onDrop={(e) => {
+          const drop = readDrop(e.dataTransfer)
+          if (!drop) return
           e.preventDefault()
           const el = e.currentTarget
-          if (files.length > 0) {
-            try {
-              paths.push(...(await saveDroppedImages(files)))
-            } catch (err) {
-              logWarn('chat', `dropped image not saved: ${errText(err)}`)
-              return
-            }
-          }
-          const at = el.selectionStart ?? value.length
-          const inserted = fileRefs(paths, value.slice(0, at))
-          onChange(value.slice(0, at) + inserted + value.slice(el.selectionEnd ?? at))
-          const pos = at + inserted.length
-          requestAnimationFrame(() => {
-            el.focus()
-            el.setSelectionRange(pos, pos)
-          })
+          insertDrop(drop, el.selectionStart ?? value.length, el.selectionEnd ?? value.length)
         }}
         onKeyUp={(e) => {
           if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) refresh(e.currentTarget)

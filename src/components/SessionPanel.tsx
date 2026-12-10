@@ -159,6 +159,7 @@ const ReplyBox = ({
         loadFiles={loadFiles}
         placeholders={false}
         menuUp
+        catchDrops
         onChange={onChange}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
