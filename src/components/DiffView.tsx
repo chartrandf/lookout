@@ -104,14 +104,24 @@ const STATUS_LABEL: Record<DiffFile['status'], string | null> = {
 const PICKED = 'bg-amber-400/20 text-amber-50'
 
 // The lines picked to comment on, as indexes into one file's diffLines: `at` is where a Shift+click
-// stretches the pick from
+// or a drag stretches the pick from
 type Pick = { file: number; at: number; from: number; to: number }
 type OnPick = (file: number, line: number, stretch: boolean) => void
+// the mouse over a line while a pick is dragged; held: the button is still down
+type OnDrag = (file: number, line: number, held: boolean) => void
 
-// Shift+click on a line number stretches the pick, not the page's text selection
-const keepText = (e: MouseEvent) => {
-  if (e.shiftKey) e.preventDefault()
-}
+// mouse down on a line number picks it (Shift: stretches the pick), the drag that follows stretches
+// it like GitHub; no text selection meanwhile. A click from the keyboard picks too
+const pickHandlers = (pick: (stretch: boolean) => void) => ({
+  onMouseDown: (e: MouseEvent) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    pick(e.shiftKey)
+  },
+  onClick: (e: MouseEvent) => {
+    if (e.detail === 0) pick(e.shiftKey)
+  },
+})
 
 // Under the picked lines: Enter adds the comment to the chat input behind the diff, sent from there
 // The draft lives in DiffView: stretching the pick moves the box to another row, which remounts it
@@ -174,13 +184,14 @@ type BodyProps = {
   file: number
   pick: Pick | null // set on the picked file only, so the others' memo holds
   onPick: OnPick
+  onDrag: OnDrag
   box: ReactNode
 }
 
 const picked = (pick: Pick | null, i: number) => !!pick && i >= pick.from && i <= pick.to
 
 // One file's lines, numbered only once it's open: a folded file costs its header alone
-const FileBody = memo(({ body, query, file, pick, onPick, box }: BodyProps) => {
+const FileBody = memo(({ body, query, file, pick, onPick, onDrag, box }: BodyProps) => {
   const lines = useMemo(() => diffLines(body), [body])
   return (
     <div className="overflow-x-auto font-mono text-[11px] leading-[18px]">
@@ -194,12 +205,15 @@ const FileBody = memo(({ body, query, file, pick, onPick, box }: BodyProps) => {
           ) : (
             // biome-ignore lint/suspicious/noArrayIndexKey: a file's lines never reorder
             <Fragment key={i}>
-              <div className={`flex ${picked(pick, i) ? PICKED : LINE_CLASS[l.kind]}`}>
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: the drag stretching a pick */}
+              <div
+                onMouseEnter={(e) => onDrag(file, i, e.buttons === 1)}
+                className={`flex ${picked(pick, i) ? PICKED : LINE_CLASS[l.kind]}`}
+              >
                 <button
                   type="button"
-                  onMouseDown={keepText}
-                  onClick={(e) => onPick(file, i, e.shiftKey)}
-                  title="Comment on this line (Shift+click: a range)"
+                  {...pickHandlers((stretch) => onPick(file, i, stretch))}
+                  title="Comment on this line (drag or Shift+click: a range)"
                   className="flex shrink-0 cursor-pointer select-none text-deck-600 hover:text-deck-200"
                 >
                   <span className="w-10 pr-1 text-right">{l.old ?? ''}</span>
@@ -226,11 +240,13 @@ const Cell = ({
   query,
   pick,
   onPick,
+  onDrag,
 }: {
   cell: SplitCell | null
   query: string
   pick: Pick | null
   onPick: (line: number, stretch: boolean) => void
+  onDrag: (line: number, held: boolean) => void
 }) => {
   const tone = !cell ? 'bg-deck-800/60' : picked(pick, cell.i) ? PICKED : LINE_CLASS[cell.kind]
   return (
@@ -238,9 +254,9 @@ const Cell = ({
       {cell ? (
         <button
           type="button"
-          onMouseDown={keepText}
-          onClick={(e) => onPick(cell.i, e.shiftKey)}
-          title="Comment on this line (Shift+click: a range)"
+          {...pickHandlers((stretch) => onPick(cell.i, stretch))}
+          onMouseEnter={(e) => onDrag(cell.i, e.buttons === 1)}
+          title="Comment on this line (drag or Shift+click: a range)"
           className={`cursor-pointer select-none pr-1 text-right text-deck-600 hover:text-deck-200 ${tone}`}
         >
           {cell.n}
@@ -249,7 +265,11 @@ const Cell = ({
         <span className={tone} />
       )}
       {/* split halves wrap instead of scrolling: two scrollbars per file would drift apart */}
-      <span className={`whitespace-pre-wrap break-all pr-2 ${tone}`}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the drag stretching a pick */}
+      <span
+        onMouseEnter={(e) => cell && onDrag(cell.i, e.buttons === 1)}
+        className={`whitespace-pre-wrap break-all pr-2 ${tone}`}
+      >
         {cell && (
           <>
             {cell.kind === 'add' ? '+' : cell.kind === 'del' ? '-' : ' '}
@@ -262,7 +282,7 @@ const Cell = ({
 }
 
 // Side by side: removed lines left, their replacements right
-const SplitBody = memo(({ body, query, file, pick, onPick, box }: BodyProps) => {
+const SplitBody = memo(({ body, query, file, pick, onPick, onDrag, box }: BodyProps) => {
   const rows = useMemo(() => splitRows(diffLines(body)), [body])
   // the comment box goes under the last row holding a picked line, on either side
   let boxAt = -1
@@ -270,6 +290,7 @@ const SplitBody = memo(({ body, query, file, pick, onPick, box }: BodyProps) => 
     if (r.kind === 'pair' && [r.left, r.right].some((c) => c && picked(pick, c.i))) boxAt = i
   })
   const pickLine = (line: number, stretch: boolean) => onPick(file, line, stretch)
+  const dragLine = (line: number, held: boolean) => onDrag(file, line, held)
   return (
     <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)] font-mono text-[11px] leading-[18px]">
       {rows.map((r, i) =>
@@ -281,8 +302,8 @@ const SplitBody = memo(({ body, query, file, pick, onPick, box }: BodyProps) => 
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a file's rows never reorder
           <div key={i} className="contents">
-            <Cell cell={r.left} query={query} pick={pick} onPick={pickLine} />
-            <Cell cell={r.right} query={query} pick={pick} onPick={pickLine} />
+            <Cell cell={r.left} query={query} pick={pick} onPick={pickLine} onDrag={dragLine} />
+            <Cell cell={r.right} query={query} pick={pick} onPick={pickLine} onDrag={dragLine} />
             {i === boxAt && <div className="col-span-4">{box}</div>}
           </div>
         ),
@@ -299,6 +320,7 @@ const FileBlock = ({
   query,
   pick,
   onPick,
+  onDrag,
   box,
   onToggle,
   anchor,
@@ -310,12 +332,13 @@ const FileBlock = ({
   query: string
   pick: Pick | null
   onPick: OnPick
+  onDrag: OnDrag
   box: ReactNode
   onToggle: () => void
   anchor: (el: HTMLDivElement | null) => void
 }) => {
   const status = STATUS_LABEL[file.status]
-  const body = { body: file.body, query, file: index, pick, onPick, box }
+  const body = { body: file.body, query, file: index, pick, onPick, onDrag, box }
   return (
     // shrink-0: overflow-hidden drops a flex item's min height, so files squeezed to fit instead of scrolling
     <div ref={anchor} className="shrink-0 overflow-hidden rounded-md border border-deck-700">
@@ -445,6 +468,36 @@ export const DiffView = ({
     setPick({ file, at: line, from: line, to: line })
     setDraft('')
   }, [])
+
+  // a pick dragged from a mouse down stretches within its file; its comment box waits for the
+  // mouse up, else it would push the lines below away from the pointer
+  const dragFile = useRef<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const endDrag = useCallback(() => {
+    dragFile.current = null
+    setDragging(false)
+  }, [])
+  const startPick = useCallback<OnPick>(
+    (file, line, stretch) => {
+      dragFile.current = file
+      setDragging(true)
+      pickLine(file, line, stretch)
+    },
+    [pickLine],
+  )
+  // held false: the button came up outside the window, where no mouseup reached it
+  const dragLine = useCallback<OnDrag>(
+    (file, line, held) => {
+      if (dragFile.current === null) return
+      if (!held) return endDrag()
+      if (dragFile.current === file) pickLine(file, line, true)
+    },
+    [pickLine, endDrag],
+  )
+  useEffect(() => {
+    window.addEventListener('mouseup', endDrag)
+    return () => window.removeEventListener('mouseup', endDrag)
+  }, [endDrag])
 
   const dropPick = () => {
     setPick(null)
@@ -669,8 +722,10 @@ export const DiffView = ({
               layout={layout}
               query={q}
               pick={pick?.file === i ? pick : null}
-              onPick={pickLine}
+              onPick={startPick}
+              onDrag={dragLine}
               box={
+                !dragging &&
                 pick?.file === i && (
                   <CommentBox
                     label={pick.from === pick.to ? 'this line' : `${pick.to - pick.from + 1} lines`}
