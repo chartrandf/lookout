@@ -114,6 +114,15 @@ export const setDiffLayout = async (layout: DiffLayout) => {
   await s.set('diffLayout', layout)
 }
 
+// Settings > Monospace font: a font name, blank = the default. Kept out of Config: applied once at
+// start and on save, nothing else reads it
+export const getMonoFont = async () => (await (await getStore()).get<string>('monoFont')) ?? ''
+
+export const setMonoFont = async (name: string) => {
+  const s = await getStore()
+  await s.set('monoFont', name.trim())
+}
+
 // Files folded by hand in a PR's diff, per `repo#number` (diff.ts Folds): state, not a setting
 export const getDiffFolds = async (pr: string): Promise<Folds> =>
   (await (await getStore()).get<Record<string, Folds>>('diffFolds'))?.[pr] ?? {}

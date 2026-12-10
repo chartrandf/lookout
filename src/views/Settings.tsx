@@ -22,13 +22,14 @@ import { AGENT_CLIS, type AgentSettings, defaultModel, listModels, type PickedTi
 import { avatarUrl } from '../lib/avatar'
 import { type ChangeTag, parseChangelog } from '../lib/changelog'
 import { listSlashCommands } from '../lib/commands'
-import { DEFAULT_PR_BUTTONS, DEFAULT_REVIEW_BUTTONS } from '../lib/config'
+import { DEFAULT_PR_BUTTONS, DEFAULT_REVIEW_BUTTONS, getMonoFont, setMonoFont } from '../lib/config'
 import { capturedReviewCount, clearCapturedReviews } from '../lib/db'
 import { allowPath } from '../lib/fsscope'
 import { repoFromPath } from '../lib/gh'
 import type { IconName } from '../lib/icons'
 import { clearLog, logPath } from '../lib/log'
 import { MERGE_METHODS } from '../lib/merge'
+import { applyMonoFont } from '../lib/monofont'
 import {
   type NotificationStatus,
   notificationStatus,
@@ -150,6 +151,39 @@ const ModelRow = ({
     </div>
   </div>
 )
+
+// The font of every monospace text, by name: applied as it's saved, blank = the default
+const MonoFontRow = () => {
+  const [font, setFont] = useState('')
+  useEffect(() => {
+    getMonoFont()
+      .then(setFont)
+      .catch(() => {}) // the store unreadable: shown blank, the default
+  }, [])
+  const save = () => {
+    applyMonoFont(font)
+    setMonoFont(font).catch(() => {})
+  }
+  return (
+    <div className="flex items-center justify-between gap-3 p-3">
+      <div>
+        <p className="text-sm font-medium text-deck-200">Monospace font</p>
+        <p className="text-xs text-deck-500">
+          File names, diffs and logs. A font installed on this Mac, by name; blank keeps the system's.
+        </p>
+      </div>
+      <input
+        value={font}
+        onChange={(e) => setFont(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        placeholder="e.g. JetBrains Mono"
+        aria-label="Monospace font"
+        className="h-7 w-56 shrink-0 rounded border border-deck-600 bg-deck-800 px-1.5 font-mono text-xs text-deck-200 outline-none focus:border-grass-500"
+      />
+    </div>
+  )
+}
 
 const MODEL_ROWS: { tier: PickedTier; label: string; hint: string }[] = [
   {
@@ -808,6 +842,8 @@ export const Settings = ({
             on={config.animations}
             onToggle={() => onSaveAnimations(!config.animations)}
           />
+
+          <MonoFontRow />
 
           <ToggleRow
             bare
