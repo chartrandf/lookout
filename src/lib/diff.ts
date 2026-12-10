@@ -170,6 +170,9 @@ type CodeLine = Exclude<DiffLine, { kind: 'hunk' }>
 
 const span = (ns: number[]) => (ns[0] === ns.at(-1) ? `${ns[0]}` : `${ns[0]}-${ns.at(-1)}`)
 
+// A comment on a whole file of the diff, for the chat input
+export const fileComment = (path: string, text: string) => `PR diff, \`${path}\`:\n${text.trim()}`
+
 // A comment on picked diff lines, for the chat input: where they are (the new file's numbers, or the
 // old file's when only removed lines are picked) and the lines themselves, so the agent finds them
 export const lineComment = (path: string, lines: DiffLine[], text: string) => {

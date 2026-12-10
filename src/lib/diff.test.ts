@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   diffLines,
+  fileComment,
   fileHash,
   fileMatches,
   LARGE_FILE_LINES,
@@ -185,6 +186,12 @@ describe('restoreFolds', () => {
   it('fingerprints a file by its content', () => {
     expect(fileHash(files[0])).toBe(fileHash({ ...files[0] }))
     expect(fileHash(files[0])).not.toBe(fileHash({ ...files[0], body: [...files[0].body, '+more'] }))
+  })
+})
+
+describe('fileComment', () => {
+  it('points at the file, then the comment', () => {
+    expect(fileComment('src/app.ts', ' split this file ')).toBe('PR diff, `src/app.ts`:\nsplit this file')
   })
 })
 

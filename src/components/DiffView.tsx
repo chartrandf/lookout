@@ -14,6 +14,7 @@ import {
   type DiffFile,
   diffLines,
   type Folds,
+  fileComment,
   fileHash,
   fileMatches,
   lineComment,
@@ -26,6 +27,7 @@ import { fetchPrDiff } from '../lib/gh'
 import { errText } from '../lib/log'
 import { chord, chordLabel } from '../lib/platform'
 import { BackButton } from './BackButton'
+import { Icon } from './Icon'
 
 // The find chord is per platform and lives only with this view: ⌘F on macOS, Ctrl+F on Linux.
 const FIND_HINT = chordLabel('F')
@@ -106,6 +108,9 @@ const PICKED = 'bg-amber-400/20 text-amber-50'
 // The lines picked to comment on, as indexes into one file's diffLines: `at` is where a Shift+click
 // or a drag stretches the pick from
 type Pick = { file: number; at: number; from: number; to: number }
+// the comment is on the whole file: no line picked, the box goes under the file's header
+const WHOLE = -1
+const wholeFile = (file: number): Pick => ({ file, at: WHOLE, from: WHOLE, to: WHOLE })
 type OnPick = (file: number, line: number, stretch: boolean) => void
 // the mouse over a line while a pick is dragged; held: the button is still down
 type OnDrag = (file: number, line: number, held: boolean) => void
@@ -323,6 +328,7 @@ const FileBlock = ({
   onDrag,
   box,
   onToggle,
+  onPickFile,
   anchor,
 }: {
   file: DiffFile
@@ -335,6 +341,7 @@ const FileBlock = ({
   onDrag: OnDrag
   box: ReactNode
   onToggle: () => void
+  onPickFile: () => void
   anchor: (el: HTMLDivElement | null) => void
 }) => {
   const status = STATUS_LABEL[file.status]
@@ -342,13 +349,22 @@ const FileBlock = ({
   return (
     // shrink-0: overflow-hidden drops a flex item's min height, so files squeezed to fit instead of scrolling
     <div ref={anchor} className="shrink-0 overflow-hidden rounded-md border border-deck-700">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex w-full cursor-pointer items-center gap-2 bg-deck-800 px-3 py-1.5 text-left text-xs hover:bg-deck-700"
-      >
-        <span className="w-3 shrink-0 text-deck-500">{open ? '▾' : '▸'}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-deck-200">
+      {/* the caret and the counts fold the file, its name opens a comment on it */}
+      <div className="flex w-full items-center bg-deck-800 text-xs hover:bg-deck-700">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={open ? 'Fold the file' : 'Unfold the file'}
+          className="flex cursor-pointer items-center self-stretch py-1.5 pr-2 pl-3 text-deck-500 hover:text-deck-200"
+        >
+          <Icon name="chevron-down" className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+        </button>
+        <button
+          type="button"
+          onClick={onPickFile}
+          title="Comment on this file"
+          className="min-w-0 cursor-pointer truncate py-1.5 text-left font-mono text-deck-200 hover:text-white hover:underline"
+        >
           {file.oldPath ? (
             <>
               <Marked text={file.oldPath} query={query} /> → <Marked text={file.path} query={query} />
@@ -356,11 +372,19 @@ const FileBlock = ({
           ) : (
             <Marked text={file.path} query={query} />
           )}
-        </span>
-        {status && <span className="shrink-0 text-deck-500">{status}</span>}
-        <span className="shrink-0 font-mono text-grass-300">+{file.additions}</span>
-        <span className="shrink-0 font-mono text-red-300">-{file.deletions}</span>
-      </button>
+        </button>
+        <button
+          type="button"
+          onClick={onToggle}
+          tabIndex={-1}
+          className="flex flex-1 cursor-pointer items-center justify-end gap-2 self-stretch py-1.5 pr-3 pl-2"
+        >
+          {status && <span className="shrink-0 text-deck-500">{status}</span>}
+          <span className="shrink-0 font-mono text-grass-300">+{file.additions}</span>
+          <span className="shrink-0 font-mono text-red-300">-{file.deletions}</span>
+        </button>
+      </div>
+      {pick?.to === WHOLE && box}
       {open &&
         (file.binary ? (
           <p className="px-3 py-2 text-xs text-deck-500">Binary file not shown</p>
@@ -464,7 +488,8 @@ export const DiffView = ({
   // click picks a line, Shift+click stretches the pick within the same file and keeps the draft
   const pickLine = useCallback<OnPick>((file, line, stretch) => {
     const p = pickRef.current
-    if (stretch && p?.file === file) return setPick({ ...p, from: Math.min(p.at, line), to: Math.max(p.at, line) })
+    if (stretch && p?.file === file && p.at !== WHOLE)
+      return setPick({ ...p, from: Math.min(p.at, line), to: Math.max(p.at, line) })
     setPick({ file, at: line, from: line, to: line })
     setDraft('')
   }, [])
@@ -504,10 +529,19 @@ export const DiffView = ({
     setDraft('')
   }
 
+  const pickFile = (file: number) => {
+    setPick(wholeFile(file))
+    setDraft('')
+  }
+
   const addComment = (text: string) => {
     const f = pick && files?.[pick.file]
     if (!pick || !f || !text.trim()) return
-    onComment(lineComment(f.path, diffLines(f.body).slice(pick.from, pick.to + 1), text))
+    onComment(
+      pick.to === WHOLE
+        ? fileComment(f.path, text)
+        : lineComment(f.path, diffLines(f.body).slice(pick.from, pick.to + 1), text),
+    )
     setCommented((n) => n + 1)
     dropPick()
   }
@@ -565,7 +599,7 @@ export const DiffView = ({
     const all = (files ?? []).map((_, i) => i)
     return searching ? all.filter((i) => matches[i].path || matches[i].lines > 0) : all
   }, [files, matches, searching])
-  pickInViewRef.current = !!pick && open.has(pick.file) && shown.includes(pick.file)
+  pickInViewRef.current = !!pick && (pick.to === WHOLE || open.has(pick.file)) && shown.includes(pick.file)
 
   const cursor = shown.length ? Math.min(at, shown.length - 1) : 0
   const step = (d: number) => {
@@ -728,7 +762,13 @@ export const DiffView = ({
                 !dragging &&
                 pick?.file === i && (
                   <CommentBox
-                    label={pick.from === pick.to ? 'this line' : `${pick.to - pick.from + 1} lines`}
+                    label={
+                      pick.to === WHOLE
+                        ? 'this file'
+                        : pick.from === pick.to
+                          ? 'this line'
+                          : `${pick.to - pick.from + 1} lines`
+                    }
                     text={draft}
                     onText={setDraft}
                     onAdd={addComment}
@@ -737,6 +777,7 @@ export const DiffView = ({
                 )
               }
               onToggle={() => toggle(i)}
+              onPickFile={() => pickFile(i)}
               anchor={(el) => {
                 anchors.current[i] = el
               }}
