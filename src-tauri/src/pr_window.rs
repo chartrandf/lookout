@@ -28,24 +28,25 @@ pub async fn open_pr_window(
         return existing.set_focus().map_err(|e| e.to_string());
     }
     let parsed = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
-    #[allow(unused_mut)]
-    let mut builder =
-        tauri::WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("pr-toolbar.html".into()))
-            .title(&title)
-            .inner_size(1280.0, 900.0)
-            .background_color(tauri::window::Color(0xec, 0xec, 0xec, 0xff));
     // macOS glass titlebar looks broken over remote pages; overlay = traffic lights only,
-    // repositioned so they center vertically in the 46px toolbar
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder
-            .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true)
-            // y is not a top inset: the effective light center lands at (y + button_height)/2;
-            // 25.5 tuned by eye to center the lights in the 46px toolbar
-            .traffic_light_position(tauri::LogicalPosition::new(16.0, 25.5));
-    }
-    let window = builder
+    // repositioned so they center vertically in the 46px toolbar.
+    // Set through WindowConfig, not WebviewWindowBuilder::traffic_light_position: that one goes to
+    // wry, which ignores it for child webviews (the `unstable` feature), so the lights stayed at
+    // the default spot. WindowConfig sets it on the window itself, like the main window's config.
+    let config = tauri::utils::config::WindowConfig {
+        label: label.clone(),
+        url: WebviewUrl::App("pr-toolbar.html".into()),
+        title_bar_style: tauri::TitleBarStyle::Overlay,
+        hidden_title: true,
+        // y is not a top inset: the light center lands ~2px above it; 25.5 tuned by eye
+        traffic_light_position: Some(tauri::utils::config::LogicalPosition { x: 16.0, y: 25.5 }),
+        ..Default::default()
+    };
+    let window = tauri::WebviewWindowBuilder::from_config(&app, &config)
+        .map_err(|e| e.to_string())?
+        .title(&title)
+        .inner_size(1280.0, 900.0)
+        .background_color(tauri::window::Color(0xec, 0xec, 0xec, 0xff))
         .build()
         .map_err(|e| e.to_string())?
         .as_ref()
