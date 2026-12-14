@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { type DiffLayout, getDiffFolds, getDiffLayout, setDiffFolds, setDiffLayout } from '../lib/config'
 import {
+  changedWords,
   type DiffFile,
   diffLines,
   type Folds,
@@ -20,6 +21,7 @@ import {
   lineComment,
   parseDiff,
   restoreFolds,
+  type Seg,
   type SplitCell,
   splitRows,
 } from '../lib/diff'
@@ -104,6 +106,47 @@ const STATUS_LABEL: Record<DiffFile['status'], string | null> = {
 }
 
 const PICKED = 'bg-amber-400/20 text-amber-50'
+
+// The words that changed against the line's pair, shaded over the line's own tint
+const WORD_CLASS = { add: 'rounded-sm bg-grass-500/35', del: 'rounded-sm bg-red-500/35', ctx: '' } as const
+const SIGN = { add: '+', del: '-', ctx: ' ' } as const
+const SIGN_CLASS = { add: 'text-grass-400', del: 'text-red-400', ctx: '' } as const
+// Line numbers: a darker strip over whatever tint the line has
+const GUTTER = 'border-r border-deck-700/60 shadow-[inset_0_0_0_100vmax_rgb(0_0_0/0.15)]'
+// Tabs as 4 spaces, and `=>` or `!=` drawn as typed, not as a ligature
+const CODE = 'font-mono text-[11px] leading-[18px] [tab-size:4] [font-variant-ligatures:none]'
+
+const Code = ({ text, segs, kind, query }: { text: string; segs?: Seg[]; kind: keyof typeof SIGN; query: string }) =>
+  segs ? (
+    segs.map((s, k) =>
+      s.changed ? (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a line's segments never reorder
+        <span key={k} className={WORD_CLASS[kind]}>
+          <Marked text={s.text} query={query} />
+        </span>
+      ) : (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a line's segments never reorder
+        <Marked key={k} text={s.text} query={query} />
+      ),
+    )
+  ) : (
+    <Marked text={text} query={query} />
+  )
+
+// "@@ -1,4 +1,5 @@ fn name": the ranges dimmed, the enclosing function git names kept readable
+const Hunk = ({ text, query }: { text: string; query: string }) => {
+  const [, range = text, rest = ''] = /^(@@[^@]*@@)(.*)$/.exec(text) ?? []
+  return (
+    <>
+      <span className="text-sky-300/50">
+        <Marked text={range} query={query} />
+      </span>
+      <span className="text-sky-200">
+        <Marked text={rest} query={query} />
+      </span>
+    </>
+  )
+}
 
 // The lines picked to comment on, as indexes into one file's diffLines: `at` is where a Shift+click
 // or a drag stretches the pick from
@@ -198,14 +241,15 @@ const picked = (pick: Pick | null, i: number) => !!pick && i >= pick.from && i <
 // One file's lines, numbered only once it's open: a folded file costs its header alone
 const FileBody = memo(({ body, query, file, pick, onPick, onDrag, box }: BodyProps) => {
   const lines = useMemo(() => diffLines(body), [body])
+  const words = useMemo(() => changedWords(lines), [lines])
   return (
-    <div className="overflow-x-auto font-mono text-[11px] leading-[18px]">
+    <div className={`overflow-x-auto ${CODE}`}>
       <div className="min-w-max">
         {lines.map((l, i) =>
           l.kind === 'hunk' ? (
             // biome-ignore lint/suspicious/noArrayIndexKey: a file's lines never reorder
-            <div key={i} className="bg-sky-900/30 px-2 text-sky-300">
-              <Marked text={l.text} query={query} />
+            <div key={i} className="bg-sky-900/30 px-2">
+              <Hunk text={l.text} query={query} />
             </div>
           ) : (
             // biome-ignore lint/suspicious/noArrayIndexKey: a file's lines never reorder
@@ -213,22 +257,20 @@ const FileBody = memo(({ body, query, file, pick, onPick, onDrag, box }: BodyPro
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the drag stretching a pick */}
               <div
                 onMouseEnter={(e) => onDrag(file, i, e.buttons === 1)}
-                className={`flex ${picked(pick, i) ? PICKED : LINE_CLASS[l.kind]}`}
+                className={`flex hover:brightness-125 ${picked(pick, i) ? PICKED : LINE_CLASS[l.kind]}`}
               >
                 <button
                   type="button"
                   {...pickHandlers((stretch) => onPick(file, i, stretch))}
                   title="Comment on this line (drag or Shift+click: a range)"
-                  className="flex shrink-0 cursor-pointer select-none text-deck-600 hover:text-deck-200"
+                  className={`flex shrink-0 cursor-pointer select-none text-deck-600 hover:text-deck-200 ${GUTTER}`}
                 >
                   <span className="w-10 pr-1 text-right">{l.old ?? ''}</span>
                   <span className="w-10 pr-1 text-right">{l.new ?? ''}</span>
                 </button>
-                <span className="w-4 shrink-0 select-none text-center">
-                  {l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}
-                </span>
+                <span className={`w-4 shrink-0 select-none text-center ${SIGN_CLASS[l.kind]}`}>{SIGN[l.kind]}</span>
                 <span className="whitespace-pre pr-4">
-                  <Marked text={l.text} query={query} />
+                  <Code text={l.text} segs={words.get(i)} kind={l.kind} query={query} />
                 </span>
               </div>
               {i === pick?.to && box}
@@ -242,12 +284,14 @@ const FileBody = memo(({ body, query, file, pick, onPick, onDrag, box }: BodyPro
 
 const Cell = ({
   cell,
+  segs,
   query,
   pick,
   onPick,
   onDrag,
 }: {
   cell: SplitCell | null
+  segs?: Seg[]
   query: string
   pick: Pick | null
   onPick: (line: number, stretch: boolean) => void
@@ -262,7 +306,7 @@ const Cell = ({
           {...pickHandlers((stretch) => onPick(cell.i, stretch))}
           onMouseEnter={(e) => onDrag(cell.i, e.buttons === 1)}
           title="Comment on this line (drag or Shift+click: a range)"
-          className={`cursor-pointer select-none pr-1 text-right text-deck-600 hover:text-deck-200 ${tone}`}
+          className={`cursor-pointer select-none pr-1 text-right text-deck-600 hover:text-deck-200 ${tone} ${GUTTER}`}
         >
           {cell.n}
         </button>
@@ -277,8 +321,8 @@ const Cell = ({
       >
         {cell && (
           <>
-            {cell.kind === 'add' ? '+' : cell.kind === 'del' ? '-' : ' '}
-            <Marked text={cell.text} query={query} />
+            <span className={`select-none ${SIGN_CLASS[cell.kind]}`}>{SIGN[cell.kind]}</span>
+            <Code text={cell.text} segs={segs} kind={cell.kind} query={query} />
           </>
         )}
       </span>
@@ -288,7 +332,9 @@ const Cell = ({
 
 // Side by side: removed lines left, their replacements right
 const SplitBody = memo(({ body, query, file, pick, onPick, onDrag, box }: BodyProps) => {
-  const rows = useMemo(() => splitRows(diffLines(body)), [body])
+  const lines = useMemo(() => diffLines(body), [body])
+  const rows = useMemo(() => splitRows(lines), [lines])
+  const words = useMemo(() => changedWords(lines), [lines])
   // the comment box goes under the last row holding a picked line, on either side
   let boxAt = -1
   rows.forEach((r, i) => {
@@ -297,18 +343,32 @@ const SplitBody = memo(({ body, query, file, pick, onPick, onDrag, box }: BodyPr
   const pickLine = (line: number, stretch: boolean) => onPick(file, line, stretch)
   const dragLine = (line: number, held: boolean) => onDrag(file, line, held)
   return (
-    <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)] font-mono text-[11px] leading-[18px]">
+    <div className={`grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)] ${CODE}`}>
       {rows.map((r, i) =>
         r.kind === 'hunk' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: a file's rows never reorder
-          <div key={i} className="col-span-4 bg-sky-900/30 px-2 text-sky-300">
-            <Marked text={r.text} query={query} />
+          <div key={i} className="col-span-4 bg-sky-900/30 px-2">
+            <Hunk text={r.text} query={query} />
           </div>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a file's rows never reorder
           <div key={i} className="contents">
-            <Cell cell={r.left} query={query} pick={pick} onPick={pickLine} onDrag={dragLine} />
-            <Cell cell={r.right} query={query} pick={pick} onPick={pickLine} onDrag={dragLine} />
+            <Cell
+              cell={r.left}
+              segs={r.left ? words.get(r.left.i) : undefined}
+              query={query}
+              pick={pick}
+              onPick={pickLine}
+              onDrag={dragLine}
+            />
+            <Cell
+              cell={r.right}
+              segs={r.right ? words.get(r.right.i) : undefined}
+              query={query}
+              pick={pick}
+              onPick={pickLine}
+              onDrag={dragLine}
+            />
             {i === boxAt && <div className="col-span-4">{box}</div>}
           </div>
         ),

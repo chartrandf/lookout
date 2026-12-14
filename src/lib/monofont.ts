@@ -2,8 +2,13 @@
 // Tailwind reads it from --font-mono; blank keeps its default stack
 
 export const monoFontStack = (name: string) => {
-  const font = name.trim().replace(/^["']|["']$/g, '')
-  return font ? `"${font}", ui-monospace, SFMono-Regular, Menlo, monospace` : null
+  const fonts = name
+    .split(',')
+    .map((f) => f.trim().replace(/^["']|["']$/g, ''))
+    .filter(Boolean)
+  return fonts.length
+    ? `${fonts.map((f) => `"${f}"`).join(', ')}, ui-monospace, SFMono-Regular, Menlo, monospace`
+    : null
 }
 
 export const applyMonoFont = (name: string) => {

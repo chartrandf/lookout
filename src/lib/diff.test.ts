@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  changedWords,
   diffLines,
   fileComment,
   fileHash,
@@ -11,6 +12,7 @@ import {
   restoreFolds,
   splitRows,
   startsOpen,
+  wordDiff,
 } from './diff'
 
 const DIFF = `diff --git a/src/app.ts b/src/app.ts
@@ -219,5 +221,54 @@ describe('lineComment', () => {
     expect(lineComment('src/app.ts', lines.slice(0, 2), 'ok')).toBe(
       'PR diff, `src/app.ts:1`:\n```diff\n const a = 1\n```\nok',
     )
+  })
+})
+
+describe('wordDiff', () => {
+  it('marks only the words that changed on each side', () => {
+    expect(wordDiff('const limit = 10;', 'const limit = 20;')).toEqual([
+      [
+        { text: 'const limit = ', changed: false },
+        { text: '10', changed: true },
+        { text: ';', changed: false },
+      ],
+      [
+        { text: 'const limit = ', changed: false },
+        { text: '20', changed: true },
+        { text: ';', changed: false },
+      ],
+    ])
+  })
+
+  it('keeps a space between two changed words in the change', () => {
+    expect(wordDiff('x = old name', 'x = new title')?.[1]).toEqual([
+      { text: 'x = ', changed: false },
+      { text: 'new title', changed: true },
+    ])
+  })
+
+  it('marks an added word on the new side only', () => {
+    expect(wordDiff('if (ready)', 'if (ready && open)')).toEqual([
+      [{ text: 'if (ready)', changed: false }],
+      [
+        { text: 'if (ready', changed: false },
+        { text: ' && open', changed: true },
+        { text: ')', changed: false },
+      ],
+    ])
+  })
+
+  it('gives up on lines with nothing but spaces in common: the whole line changed', () => {
+    expect(wordDiff('alpha beta', 'gamma delta')).toBeNull()
+  })
+})
+
+describe('changedWords', () => {
+  it('pairs the n-th removed line of a run with the n-th added one, by diffLines index', () => {
+    const lines = diffLines(['@@ -1,3 +1,2 @@', ' keep', '-let a = 1', '-let b = 2', '+let a = 3'])
+    const words = changedWords(lines)
+    expect([...words.keys()]).toEqual([2, 4])
+    expect(words.get(2)?.find((s) => s.changed)?.text).toBe('1')
+    expect(words.get(4)?.find((s) => s.changed)?.text).toBe('3')
   })
 })

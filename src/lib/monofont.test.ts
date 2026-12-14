@@ -10,6 +10,12 @@ describe('monoFontStack', () => {
     expect(monoFontStack(' "Fira Code" ')).toBe('"Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace')
   })
 
+  it('takes a comma list, each font tried in turn', () => {
+    expect(monoFontStack('Fira Code, "Hack",')).toBe(
+      '"Fira Code", "Hack", ui-monospace, SFMono-Regular, Menlo, monospace',
+    )
+  })
+
   it('keeps the default for a blank name', () => {
     expect(monoFontStack('  ')).toBeNull()
   })

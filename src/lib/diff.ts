@@ -132,6 +132,65 @@ export const splitRows = (lines: DiffLine[]): SplitRow[] => {
   return rows
 }
 
+// A changed line cut into what it shares with its pair and what changed, for the word highlight
+export type Seg = { text: string; changed: boolean }
+
+// past this many words a side, the word-by-word table costs more than the highlight is worth
+const MAX_TOKENS = 300
+
+// The words that changed between a removed line and its replacement: [old side, new side], or null
+// when the two share nothing but spaces (the whole line changed, nothing to single out)
+export const wordDiff = (a: string, b: string): [Seg[], Seg[]] | null => {
+  const ta = a.match(/\w+|\s+|[^\w\s]/g) ?? []
+  const tb = b.match(/\w+|\s+|[^\w\s]/g) ?? []
+  if (ta.length > MAX_TOKENS || tb.length > MAX_TOKENS) return null
+  // lcs[i][j]: longest common run of ta[i..] and tb[j..]
+  const lcs = Array.from({ length: ta.length + 1 }, () => new Uint16Array(tb.length + 1))
+  for (let i = ta.length - 1; i >= 0; i--)
+    for (let j = tb.length - 1; j >= 0; j--)
+      lcs[i][j] = ta[i] === tb[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1])
+  const sa: Seg[] = []
+  const sb: Seg[] = []
+  let shared = false
+  let i = 0
+  let j = 0
+  while (i < ta.length || j < tb.length) {
+    if (i < ta.length && j < tb.length && ta[i] === tb[j]) {
+      if (ta[i].trim()) shared = true
+      sa.push({ text: ta[i++], changed: false })
+      sb.push({ text: tb[j++], changed: false })
+    } else if (j >= tb.length || (i < ta.length && lcs[i + 1][j] >= lcs[i][j + 1]))
+      sa.push({ text: ta[i++], changed: true })
+    else sb.push({ text: tb[j++], changed: true })
+  }
+  return shared ? [merge(sa), merge(sb)] : null
+}
+
+// Joins neighbours alike; a space kept between two changes joins them, so "new title" reads as one
+const merge = (segs: Seg[]) => {
+  const out: Seg[] = []
+  segs.forEach((s, k) => {
+    const changed = s.changed || (!s.text.trim() && !!segs[k - 1]?.changed && !!segs[k + 1]?.changed)
+    const last = out.at(-1)
+    if (last && last.changed === changed) last.text += s.text
+    else out.push({ text: s.text, changed })
+  })
+  return out
+}
+
+// Each changed line's words, by its diffLines index: paired the way the split view pairs them
+export const changedWords = (lines: DiffLine[]) => {
+  const words = new Map<number, Seg[]>()
+  for (const r of splitRows(lines)) {
+    if (r.kind !== 'pair' || r.left?.kind !== 'del' || r.right?.kind !== 'add') continue
+    const segs = wordDiff(r.left.text, r.right.text)
+    if (!segs) continue
+    words.set(r.left.i, segs[0])
+    words.set(r.right.i, segs[1])
+  }
+  return words
+}
+
 // Past this many lines a file stays folded until clicked, like GitHub's "Load diff"
 export const LARGE_FILE_LINES = 300
 // …and past this many files, every file starts folded
