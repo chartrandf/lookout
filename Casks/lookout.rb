@@ -1,5 +1,5 @@
 cask "lookout" do
-  version "0.5.11"
+  version "0.5.12"
   sha256 "ece91723949624b9378fc7b5ad992d0c9673516c51cffbfb21b81a12ba370e3a"
 
   url "https://github.com/chartrandf/lookout/releases/download/v#{version}/Lookout_#{version}_universal.dmg"

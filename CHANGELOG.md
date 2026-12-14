@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.12 — 2026-12-14
+
+- [NEW] Pick a monospace font in settings
+- [ENHANCED] Comment on a file directly from the diff header
+- [ENHANCED] Drag over line numbers to select a comment range
+- [FIX] PR window traffic lights centered in toolbar again
+- [FIX] Dropped files go to an open chat instead of opening unexpectedly
+- [FIX] Ignored repos list shows when nothing is left to discover
+
 ## v0.5.11 — 2026-12-09
 
 - [NEW] Folded files in diffs are remembered
