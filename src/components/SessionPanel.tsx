@@ -11,7 +11,6 @@ import { listSlashCommands } from '../lib/commands'
 import { subscribeCardEvents } from '../lib/db'
 import { buildFeed, type FeedEvent, mergeReports, reportEvents, type TimelineSummary } from '../lib/feed'
 import { approvePr, fetchAutoMerge, fetchChecks, fetchMergeOptions, mergePr } from '../lib/gh'
-import { resumeInGhostty } from '../lib/ghostty'
 import type { IconName } from '../lib/icons'
 import { defaultAuto, MERGE_METHODS, type MergeOptions, pickMethod } from '../lib/merge'
 import { type CheckItem, ciRatio } from '../lib/prboard'
@@ -22,6 +21,7 @@ import { listRepoFiles } from '../lib/repofiles'
 import type { Run, RunLine } from '../lib/runs'
 import { sessionCwd, sessionLines } from '../lib/sessions'
 import { STAGES } from '../lib/stages'
+import { resumeInTerminal, terminalLabel } from '../lib/terminal'
 import { messageTime } from '../lib/time'
 import type { ActionButton, MergeMethod, MergePreference, ReviewTask, Stage } from '../types'
 import { ActionIcon } from './ActionIcon'
@@ -595,7 +595,7 @@ export const SessionPanel = ({
   const [refreshing, setRefreshing] = useState(false)
   const [report, setReport] = useState<{ title: string; content: string } | null>(null)
   const [diffOpen, setDiffOpen] = useState(false) // the diff is fetched only while this is open
-  // a past session read back in Lookout (⌘+click on its bubble), instead of resuming it in Ghostty
+  // a past session read back in Lookout (a click on its bubble); ⌘+click resumes it in the terminal picked in Settings
   // `from`: where the live run's lines go past what the file held when read (the run was live then)
   // a past session picked under the input: the terminal shows its transcript (null lines = loading)
   const [picked, setPicked] = useState<{ id: string; lines: RunLine[] | null } | null>(null)
@@ -1009,10 +1009,10 @@ export const SessionPanel = ({
   // same label + tooltip as the ⋯ menu's row (cardactions.ts), for the PR panel's standalone button
   const snooze = snoozeAction(task.snoozed)
 
-  // Ghostty deep link; falls back to copying the resume command when Ghostty is missing
+  // the terminal picked in Settings; falls back to copying the resume command when it can't launch
   const resumeSession = async (id: string) => {
     if (!task.repoPath) return
-    await resumeInGhostty(await checkoutFor(id), id)
+    await resumeInTerminal(await checkoutFor(id), id)
   }
 
   const readSession = async (id: string, title: string) => {
@@ -1417,8 +1417,8 @@ export const SessionPanel = ({
                                   ? openReport(e.filePath)
                                   : e.sessionId
                                     ? ev.metaKey
-                                      ? readSession(e.sessionId, e.text)
-                                      : resumeSession(e.sessionId)
+                                      ? resumeSession(e.sessionId)
+                                      : readSession(e.sessionId, e.text)
                                     : openPrWindow(e.url as string, task.repo, task.prNumber, ev.metaKey)
                           }
                           className={`${bubbleClass} cursor-pointer text-left transition-colors duration-150 ${
@@ -1434,7 +1434,7 @@ export const SessionPanel = ({
                       )
                     const onlySession = e.sessionId && !e.streamItemId && !e.body && !e.filePath
                     const bubbleTipped = onlySession ? (
-                      <Tip label="Resume in Ghostty (⌘+click to read it here)">{bubble}</Tip>
+                      <Tip label={`Open it here (⌘+click to resume in ${terminalLabel()})`}>{bubble}</Tip>
                     ) : (
                       bubble
                     )
@@ -1574,7 +1574,7 @@ export const SessionPanel = ({
               <div className="flex items-center gap-2 border-b border-deck-800 px-4 py-2.5">
                 <BackButton onClick={() => setTranscript(null)} title="Back to the PR panel" />
                 <p className="min-w-0 flex-1 truncate font-mono text-xs text-deck-400">{transcript.title}</p>
-                <Tip label="Resume this session in Ghostty">
+                <Tip label={`Resume this session in ${terminalLabel()}`}>
                   <button
                     type="button"
                     onClick={() => resumeSession(transcript.id)}

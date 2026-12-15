@@ -6,6 +6,7 @@ import { readMergeHook } from './mergehook'
 import { LEGACY_STAGE_IDS } from './stages'
 import { DEFAULT_TEMPLATES, type FlowTemplate, parseSteps } from './streamflow'
 import { readWatchers, type Watcher } from './streamwatchers'
+import type { TerminalApp } from './terminal'
 
 // Default buttons reproduce the old fixed actions. /review ships with Claude Code; the follow-up
 // default is a plain prompt. Placeholders: <branch_name>, <pr_id>. Users edit/add/remove these.
@@ -86,6 +87,7 @@ export const getConfig = async (): Promise<Config> => {
     // a switch they have to find first would leave the flow broken for exactly them.
     captureReviews: (await s.get<boolean>('captureReviews')) ?? true,
     openInBrowser: (await s.get<boolean>('openInBrowser')) ?? false,
+    terminal: (await s.get<TerminalApp>('terminal')) ?? 'ghostty',
     // on by default: lanes grouped by repo priority, as set in the watched-repo order
     prsGroupByRepo: (await s.get<boolean>('prsGroupByRepo')) ?? true,
     notifications: (await s.get<boolean>('notifications')) ?? true,
@@ -205,6 +207,11 @@ export const setStreamHoldRules = async (streamHoldRules: string) => {
 export const setOpenInBrowser = async (openInBrowser: boolean) => {
   const s = await getStore()
   await s.set('openInBrowser', openInBrowser)
+}
+
+export const setTerminalApp = async (terminal: TerminalApp) => {
+  const s = await getStore()
+  await s.set('terminal', terminal)
 }
 
 export const setPrsGroupByRepo = async (prsGroupByRepo: boolean) => {

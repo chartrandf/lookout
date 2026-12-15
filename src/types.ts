@@ -2,6 +2,7 @@ import type { AgentSettings } from './lib/agent'
 import type { FlowTemplate, TemplateStep } from './lib/streamflow'
 import type { WaitFor } from './lib/streamwatch'
 import type { Watcher } from './lib/streamwatchers'
+import type { TerminalApp } from './lib/terminal'
 
 export type Stage =
   | 'discovered'
@@ -188,6 +189,7 @@ export type Config = {
   logging: boolean // write errors to the debug log file (see src/lib/log.ts)
   captureReviews: boolean // recover a review from the session transcript when the skill exported no file
   openInBrowser: boolean // links open in the default browser instead of the in-app window (prwindow.ts)
+  terminal: TerminalApp // where a session resumes outside Lookout (terminal.ts)
   prsGroupByRepo: boolean // PR board: group the cards in each lane by repo (settings priority order)
   notifications: boolean // OS notifications for new alerts; the OS permission is asked when it's switched on
   mergeMethod: MergePreference // the Merge button's default strategy, when the repo allows it

@@ -28,7 +28,11 @@
     },
     {
       "identifier": "fs:allow-mkdir",
-      "allow": [{ "path": "$APPCACHE" }, { "path": "$APPCACHE/chat-images" }]
+      "allow": [{ "path": "$APPCACHE" }, { "path": "$APPCACHE/chat-images" }, { "path": "$APPCACHE/resume" }]
+    },
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [{ "path": "$APPCACHE/resume/**" }]
     },
     {
       "identifier": "fs:scope",
@@ -48,7 +52,9 @@
         { "name": "claude", "cmd": "claude", "args": true },
         { "name": "opencode", "cmd": "opencode", "args": true },
         { "name": "code", "cmd": "code", "args": true },
-        { "name": "open", "cmd": "open", "args": true }
+        { "name": "open", "cmd": "open", "args": true },
+        { "name": "ghostty", "cmd": "ghostty", "args": true },
+        { "name": "x-terminal-emulator", "cmd": "x-terminal-emulator", "args": true }
       ]
     },
     {

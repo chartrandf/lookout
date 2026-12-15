@@ -37,7 +37,9 @@ import {
   openNotificationSettings,
   requestNotifications,
 } from '../lib/notify'
+import { platform } from '../lib/platform'
 import type { FlowTemplate } from '../lib/streamflow'
+import { type TerminalApp, terminalFor, terminalsFor } from '../lib/terminal'
 import type { ActionButton, ButtonBoard, Config, MergeHook, MergePreference, ReviewTask, WatchedRepo } from '../types'
 import { History } from './History'
 
@@ -51,6 +53,7 @@ type Props = {
   onSaveLogging: (on: boolean) => void
   onSaveCaptureReviews: (on: boolean) => void
   onSaveOpenInBrowser: (on: boolean) => void
+  onSaveTerminal: (app: TerminalApp) => void
   onSaveNotifications: (on: boolean) => void
   onSaveMergeMethod: (m: MergePreference) => void
   onSaveMergeHook: (board: ButtonBoard, hook: MergeHook) => void
@@ -462,6 +465,7 @@ export const Settings = ({
   onSaveLogging,
   onSaveCaptureReviews,
   onSaveOpenInBrowser,
+  onSaveTerminal,
   onSaveNotifications,
   onSaveMergeMethod,
   onSaveMergeHook,
@@ -818,6 +822,22 @@ export const Settings = ({
             on={config.openInBrowser}
             onToggle={() => onSaveOpenInBrowser(!config.openInBrowser)}
           />
+
+          <div className="flex items-center justify-between gap-3 p-3">
+            <div>
+              <p className="text-sm font-medium text-deck-200">Terminal for sessions</p>
+              <p className="text-xs text-deck-500">
+                Where a session resumes outside Lookout: ⌘-click on a session in a card's chat, or Resume in the ⋯ menu.
+                A plain click opens it in Lookout.
+              </p>
+            </div>
+            <Dropdown<TerminalApp>
+              value={terminalFor(config.terminal, platform())}
+              options={terminalsFor(platform())}
+              onChange={onSaveTerminal}
+              label="Terminal for sessions"
+            />
+          </div>
 
           <div className="flex items-center justify-between gap-3 p-3">
             <div>

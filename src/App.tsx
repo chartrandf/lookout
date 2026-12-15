@@ -36,6 +36,7 @@ import {
   setStreamSeenAt,
   setStreamTemplates,
   setStreamWatchers,
+  setTerminalApp,
 } from './lib/config'
 import {
   addCardEvent,
@@ -66,7 +67,6 @@ import {
 import { setStreamFeed, type TimelineSummary } from './lib/feed'
 import { pruneDroppedImages } from './lib/filerefs'
 import { parseFollowupSummary } from './lib/followup'
-import { resumeInGhostty } from './lib/ghostty'
 import { errText, logError, logWarn, setLogEnabled } from './lib/log'
 import {
   DEFAULT_MERGE_HOOK,
@@ -111,6 +111,7 @@ import {
 } from './lib/streamrunner'
 import { captureRun, syncAll, syncTaskAlerts } from './lib/sync'
 import { TAB_ORDER, tabForKey, type View, visibleTabs } from './lib/tabs'
+import { resumeInTerminal, setTerminal } from './lib/terminal'
 import { runCaptureKind } from './lib/transcript'
 import { initTray, setTrayCount, showMainWindow } from './lib/tray'
 import { chatCheckout, pathForBranch } from './lib/worktrees'
@@ -159,6 +160,7 @@ const App = () => {
     logging: false,
     captureReviews: true,
     openInBrowser: false,
+    terminal: 'ghostty',
     prsGroupByRepo: true,
     notifications: true,
     mergeMethod: 'merge',
@@ -241,6 +243,7 @@ const App = () => {
         setConfig(cfg)
         setLogEnabled(cfg.logging)
         setOpenLinksInBrowser(cfg.openInBrowser)
+        setTerminal(cfg.terminal)
         setNotificationsEnabled(cfg.notifications)
         // run both boards at once: the PR board used to queue behind ~17 s of Reviews sync
         const [tasks, prs] = await Promise.all([syncAll(), syncMyPrs(cfg)])
@@ -471,7 +474,8 @@ const App = () => {
     const onSelect = async (id: CardActionId) => {
       try {
         if (id === 'snooze') await snoozeCard(t.id, board, !t.snoozed)
-        else if (id === 'resume' && sessionId && t.repoPath) await resumeInGhostty(await checkout(sessionId), sessionId)
+        else if (id === 'resume' && sessionId && t.repoPath)
+          await resumeInTerminal(await checkout(sessionId), sessionId)
         else if (id === 'open-browser') await openUrl(t.prUrl)
         else if (id === 'copy-url') await writeText(t.prUrl)
         else if (id === 'remove') {
@@ -1020,6 +1024,11 @@ const App = () => {
             onSaveOpenInBrowser={async (on) => {
               await setOpenInBrowser(on)
               setOpenLinksInBrowser(on) // the next click follows it, no reload needed
+              setConfig(await getConfig())
+            }}
+            onSaveTerminal={async (app) => {
+              await setTerminalApp(app)
+              setTerminal(app)
               setConfig(await getConfig())
             }}
             onSaveNotifications={async (on) => {

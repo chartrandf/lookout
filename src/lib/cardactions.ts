@@ -1,3 +1,5 @@
+import { terminalLabel } from './terminal'
+
 // The quick actions a card offers. One list, shown by the panel's ⋯ menu, a card's hover ⋯ and a
 // right-click on the card, so all three always agree on what can be done from where.
 export type CardActionId = 'snooze' | 'resume' | 'open-browser' | 'copy-url' | 'remove' | 'kill'
@@ -23,7 +25,7 @@ export const cardActions = (c: CardActionContext): CardAction[] => [
     ? [
         {
           id: 'resume',
-          label: 'Resume session in Ghostty',
+          label: `Resume session in ${terminalLabel()}`,
           title: 'Reopen the last Claude session in a terminal',
         } as const,
       ]

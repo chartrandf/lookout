@@ -1,7 +1,6 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { editStreamItem, streamEvents } from '../lib/db'
-import { resumeInGhostty } from '../lib/ghostty'
 import { logError } from '../lib/log'
 import { getRuns, subscribeRuns } from '../lib/runs'
 import { cardPr, projectGateTarget, prRefOf, STATUS_LABEL, type StreamActionId, streamActions } from '../lib/stream'
@@ -16,6 +15,7 @@ import {
 } from '../lib/streamrunner'
 import { proposalOf } from '../lib/streamshape'
 import { TRIGGERS, type Trigger, waitingLabel } from '../lib/streamwatch'
+import { resumeInTerminal, terminalLabel } from '../lib/terminal'
 import { messageTime } from '../lib/time'
 import type { StreamEvent, StreamItem } from '../types'
 import { ActionIcon } from './ActionIcon'
@@ -397,10 +397,10 @@ export const StreamPanel = ({
                 {session && item.checkout && (
                   <button
                     type="button"
-                    onClick={() => resumeInGhostty(item.checkout ?? '', session)}
+                    onClick={() => resumeInTerminal(item.checkout ?? '', session)}
                     className="cursor-pointer text-deck-400 hover:text-deck-200 hover:underline"
                   >
-                    open session in Ghostty
+                    open session in {terminalLabel()}
                   </button>
                 )}
               </p>
