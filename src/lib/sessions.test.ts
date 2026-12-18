@@ -161,6 +161,14 @@ describe('placing a session that named a PR instead of a branch', () => {
     expect((await scanRepoSessions(REPO)).get('whatever-the-clone-is-on')).toBeUndefined()
   })
 
+  // a card action like `/merge-when-green 2305` runs in the clone: its PR number is all it names
+  it("shows in that PR's history", async () => {
+    files.set(`${dirFor(REPO)}/rev.jsonl`, [reviewLine('2305')])
+    const { sessionsForBranch } = await load()
+    expect((await sessionsForBranch(REPO, 'feature-x', 2305)).map((s) => s.sessionId)).toEqual(['rev'])
+    expect(await sessionsForBranch(REPO, 'feature-x', 2306)).toEqual([])
+  })
+
   it('still reads a branch argument as a branch', async () => {
     files.set(`${dirFor(REPO)}/rev.jsonl`, [
       `{"timestamp":"2026-09-12T08:00:00Z","message":{"content":"<command-name>/do-review</command-name> <command-args>feature-x</command-args>"}}`,

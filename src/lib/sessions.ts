@@ -211,9 +211,12 @@ export const scanRepoSessions = async (repoPath: string): Promise<Map<string, st
 }
 
 // A chat names its PR as well (chat.ts): it only shows on that PR, even when another one shares the
-// branch name.
+// branch name. A session placed only by PR number (`/merge-when-green 576` in the clone) shows on
+// that PR: the history only lists it, unlike scanRepoSessions it moves no card.
 export const sessionsForBranch = async (repoPath: string, branch: string, prNumber: number): Promise<ReviewSession[]> =>
-  (await scanRepo(repoPath)).filter((s) => s.branch === branch && (s.question === undefined || s.prNumber === prNumber))
+  (await scanRepo(repoPath)).filter((s) =>
+    s.prNumber === prNumber ? !s.branch || s.branch === branch : s.branch === branch && s.question === undefined,
+  )
 
 // The sessions something can be read back out of (capture.ts), across every checkout of the repo.
 export const scanRepoReviewSessions = async (repoPath: string): Promise<ReviewSession[]> =>
