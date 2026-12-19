@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.13 — 2026-12-19
+
+- [NEW] Sessions open in the app on click with terminal option
+- [ENHANCED] Diffs highlight changed words with colored gutter signs
+- [FIX] PR-number sessions now appear in card history
+
 ## v0.5.12 — 2026-12-14
 
 - [NEW] Pick a monospace font in settings
