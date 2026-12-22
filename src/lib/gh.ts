@@ -153,7 +153,8 @@ export type GhTimelineEvent = {
 }
 
 // diffHunk: the diff from its hunk header down to the line commented on ('' for a file comment).
-// outdated: a later push moved that line out of the diff; line is then the one it was written on
+// outdated: a later push moved that line out of the diff; line is then the one it was written on.
+// resolved: its thread was marked resolved
 export type InlineComment = {
   body: string
   path: string
@@ -161,6 +162,7 @@ export type InlineComment = {
   url: string
   diffHunk: string
   outdated: boolean
+  resolved: boolean
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
@@ -224,8 +226,11 @@ const toEvent = (e: any): GhTimelineEvent | null => {
 // review id -> its inline comments. The timeline's `reviewed` event carries only the verdict and body,
 // and the timeline leaves the code comments out: they come from the PR's review comments
 // (pulls/<n>/comments), each naming the review it was posted in.
-// biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
-export const reviewInlineComments = (comments: any[]): Map<number, InlineComment[]> => {
+export const reviewInlineComments = (
+  // biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
+  comments: any[],
+  resolved: Set<number> = new Set(),
+): Map<number, InlineComment[]> => {
   const byReview = new Map<number, InlineComment[]>()
   for (const c of comments)
     if (c.pull_request_review_id)
@@ -239,6 +244,7 @@ export const reviewInlineComments = (comments: any[]): Map<number, InlineComment
           url: c.html_url,
           diffHunk: c.diff_hunk ?? '',
           outdated: c.line === null,
+          resolved: resolved.has(c.id),
         },
       ])
   return byReview
@@ -270,8 +276,36 @@ export const toTimelineEvent = (
   return { ...out, ...(avatar ? { avatar } : {}), ...(inline ? { inline } : {}) }
 }
 
+// REST review comments don't say whether their thread was resolved; GraphQL's review threads do.
+// The ids of the comments in a resolved thread.
+// biome-ignore lint/suspicious/noExplicitAny: untyped GraphQL payload
+export const resolvedCommentIds = (out: any): Set<number> => {
+  type Thread = { isResolved: boolean; comments: { nodes: { databaseId: number }[] } }
+  const threads: Thread[] = out?.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []
+  return new Set(threads.filter((t) => t.isResolved).flatMap((t) => t.comments.nodes.map((c) => c.databaseId)))
+}
+
+const fetchResolvedComments = async (repo: string, prNumber: number): Promise<Set<number>> => {
+  const [owner, name] = repo.split('/')
+  const query = `query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) {
+    pullRequest(number: $n) { reviewThreads(first: 100) { nodes { isResolved comments(first: 100) { nodes { databaseId } } } } } } }`
+  const out = await gh([
+    'api',
+    'graphql',
+    '-f',
+    `query=${query}`,
+    '-f',
+    `owner=${owner}`,
+    '-f',
+    `name=${name}`,
+    '-F',
+    `n=${prNumber}`,
+  ])
+  return resolvedCommentIds(JSON.parse(out))
+}
+
 export const fetchPrTimeline = async (repo: string, prNumber: number): Promise<GhTimelineEvent[]> => {
-  const [raw, commits, reviewComments] = await Promise.all([
+  const [raw, commits, reviewComments, resolved] = await Promise.all([
     gh(['api', `repos/${repo}/issues/${prNumber}/timeline?per_page=100`]).then(JSON.parse),
     // pictures only: a failure here costs commit avatars, never the timeline
     gh(['api', `repos/${repo}/pulls/${prNumber}/commits?per_page=100`])
@@ -281,12 +315,14 @@ export const fetchPrTimeline = async (repo: string, prNumber: number): Promise<G
     gh(['api', `repos/${repo}/pulls/${prNumber}/comments?per_page=100`])
       .then(JSON.parse)
       .catch(() => []),
+    // which of them were resolved: a failure shows them all open
+    fetchResolvedComments(repo, prNumber).catch(() => new Set<number>()),
   ])
   const commitAvatars = new Map<string, string>(
     // biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
     (commits as any[]).filter((c) => c.author?.avatar_url).map((c) => [c.sha, c.author.avatar_url]),
   )
-  const reviewInline = reviewInlineComments(reviewComments)
+  const reviewInline = reviewInlineComments(reviewComments, resolved)
   return (raw as unknown[])
     .map((e) => toTimelineEvent(e, commitAvatars, reviewInline))
     .filter((e): e is GhTimelineEvent => e !== null && Boolean(e.ts))

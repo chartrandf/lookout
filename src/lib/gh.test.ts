@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/plugin-shell', () => ({ Command: { create: vi.fn() } }))
 
-import { parseConditional, reviewInlineComments, toTimelineEvent } from './gh'
+import { parseConditional, resolvedCommentIds, reviewInlineComments, toTimelineEvent } from './gh'
 
 describe('toTimelineEvent', () => {
   it('keeps the avatar GitHub sent, which is the only one that works for a bot', () => {
@@ -71,10 +71,21 @@ describe('review inline comments', () => {
     const url = (n: number) => `https://github.com/owner/repo/pull/1#discussion_r${n}`
     const hunk = '@@ -1,2 +1,2 @@\n-a\n+b'
     expect(out.get(10)).toEqual([
-      { body: 'nit 1', path: 'src/app.ts', line: 1, url: url(1), diffHunk: hunk, outdated: false },
-      { body: 'nit 2', path: 'src/app.ts', line: 2, url: url(2), diffHunk: hunk, outdated: false },
+      { body: 'nit 1', path: 'src/app.ts', line: 1, url: url(1), diffHunk: hunk, outdated: false, resolved: false },
+      { body: 'nit 2', path: 'src/app.ts', line: 2, url: url(2), diffHunk: hunk, outdated: false, resolved: false },
     ])
     expect(out.get(11)).toHaveLength(1)
+  })
+
+  it('marks a comment of a resolved thread resolved', () => {
+    const out = reviewInlineComments(
+      [
+        { ...comment(10, 1), id: 501 },
+        { ...comment(10, 2), id: 502 },
+      ],
+      new Set([502]),
+    )
+    expect(out.get(10)?.map((c) => c.resolved)).toEqual([false, true])
   })
 
   it('marks a comment outdated once its line left the diff, keeping the line it was written on', () => {
@@ -101,6 +112,29 @@ describe('review inline comments', () => {
     const e = toTimelineEvent({ event: 'commented', id: 5, body: 'please rename', created_at: '2026-01-03T10:00:00Z' })
     expect(e).toMatchObject({ kind: 'comment', id: 5, body: 'please rename', inline: [] })
   })
+})
+
+describe('resolvedCommentIds', () => {
+  // GraphQL reviewThreads: a thread is resolved as a whole, every comment in it with it
+  const threads = (...t: [boolean, number[]][]) => ({
+    data: {
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            nodes: t.map(([isResolved, ids]) => ({
+              isResolved,
+              comments: { nodes: ids.map((databaseId) => ({ databaseId })) },
+            })),
+          },
+        },
+      },
+    },
+  })
+
+  it('names every comment of a resolved thread', () =>
+    expect(resolvedCommentIds(threads([true, [1, 2]], [false, [3]]))).toEqual(new Set([1, 2])))
+
+  it('knows none on an answer without threads', () => expect(resolvedCommentIds({})).toEqual(new Set()))
 })
 
 describe('parseConditional', () => {

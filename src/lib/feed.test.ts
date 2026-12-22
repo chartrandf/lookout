@@ -374,6 +374,7 @@ describe('comments on the history', () => {
       url: `https://x/#r${i}`,
       diffHunk: '',
       outdated: false,
+      resolved: false,
     }))
   const said = (text: string, c: Partial<NonNullable<FeedEvent['comment']>>): FeedEvent => ({
     ts: '2026-01-01T10:00:00Z',
