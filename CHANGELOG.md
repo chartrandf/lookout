@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0 — 2026-12-22
+
+- [NEW] Review history shows review changes, comment threads and resolved comments
+- [NEW] Code font size setting with reorganized settings sections
+- [ENHANCED] Card history keeps review bodies and code comments
+- [ENHANCED] Faster counting of changes requested by comments
+- [FIX] Resolved review comments are marked correctly
+
 ## v0.5.13 — 2026-12-19
 
 - [NEW] Sessions open in the app on click with terminal option
