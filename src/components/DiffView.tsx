@@ -114,7 +114,7 @@ export const SIGN_CLASS = { add: 'text-grass-400', del: 'text-red-400', ctx: '' 
 // Line numbers: a darker strip over whatever tint the line has
 export const GUTTER = 'border-r border-deck-700/60 shadow-[inset_0_0_0_100vmax_rgb(0_0_0/0.15)]'
 // Tabs as 4 spaces, and `=>` or `!=` drawn as typed, not as a ligature
-export const CODE = 'font-mono text-[11px] leading-[18px] [tab-size:4] [font-variant-ligatures:none]'
+export const CODE = 'code-size font-mono text-[11px] leading-[18px] [tab-size:4] [font-variant-ligatures:none]'
 
 const Code = ({ text, segs, kind, query }: { text: string; segs?: Seg[]; kind: keyof typeof SIGN; query: string }) =>
   segs ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monoFontStack } from './monofont'
+import { MONO_SIZE, monoFontStack, monoZoom } from './monofont'
 
 describe('monoFontStack', () => {
   it('puts the chosen font first, the system monospace behind it', () => {
@@ -18,5 +18,18 @@ describe('monoFontStack', () => {
 
   it('keeps the default for a blank name', () => {
     expect(monoFontStack('  ')).toBeNull()
+  })
+})
+
+describe('monoZoom', () => {
+  it('scales every monospace text by the size picked over the diff text size', () => {
+    expect(monoZoom(MONO_SIZE + 2)).toBeCloseTo((MONO_SIZE + 2) / MONO_SIZE)
+    expect(monoZoom(MONO_SIZE - 1)).toBeCloseTo((MONO_SIZE - 1) / MONO_SIZE)
+  })
+
+  it('leaves the sizes as they are at the default, or for a size that makes no sense', () => {
+    expect(monoZoom(MONO_SIZE)).toBeNull()
+    expect(monoZoom(0)).toBeNull()
+    expect(monoZoom(Number.NaN)).toBeNull()
   })
 })

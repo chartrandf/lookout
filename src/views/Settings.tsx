@@ -22,14 +22,21 @@ import { AGENT_CLIS, type AgentSettings, defaultModel, listModels, type PickedTi
 import { avatarUrl } from '../lib/avatar'
 import { type ChangeTag, parseChangelog } from '../lib/changelog'
 import { listSlashCommands } from '../lib/commands'
-import { DEFAULT_PR_BUTTONS, DEFAULT_REVIEW_BUTTONS, getMonoFont, setMonoFont } from '../lib/config'
+import {
+  DEFAULT_PR_BUTTONS,
+  DEFAULT_REVIEW_BUTTONS,
+  getMonoFont,
+  getMonoSize,
+  setMonoFont,
+  setMonoSize,
+} from '../lib/config'
 import { capturedReviewCount, clearCapturedReviews } from '../lib/db'
 import { allowPath } from '../lib/fsscope'
 import { repoFromPath } from '../lib/gh'
 import type { IconName } from '../lib/icons'
 import { clearLog, logPath } from '../lib/log'
 import { MERGE_METHODS } from '../lib/merge'
-import { applyMonoFont } from '../lib/monofont'
+import { applyMonoFont, applyMonoSize, MONO_SIZE, MONO_SIZES } from '../lib/monofont'
 import {
   type NotificationStatus,
   notificationStatus,
@@ -82,7 +89,7 @@ const ToggleRow = ({
   bare,
 }: {
   label: string
-  hint: string
+  hint: React.ReactNode
   on: boolean
   onToggle: () => void
   children?: React.ReactNode // extra controls, shown under the row (e.g. the log file actions)
@@ -170,7 +177,7 @@ const MonoFontRow = () => {
   return (
     <div className="flex items-center justify-between gap-3 p-3">
       <div>
-        <p className="text-sm font-medium text-deck-200">Monospace font</p>
+        <p className="text-sm font-medium text-deck-200">Font</p>
         <p className="text-xs text-deck-500">
           File names, diffs and logs. A font installed on this Mac, by name; blank keeps the system's.
         </p>
@@ -183,6 +190,41 @@ const MonoFontRow = () => {
         placeholder="e.g. JetBrains Mono"
         aria-label="Monospace font"
         className="h-7 w-56 shrink-0 rounded border border-deck-600 bg-deck-800 px-1.5 font-mono text-xs text-deck-200 outline-none focus:border-grass-500"
+      />
+    </div>
+  )
+}
+
+// The size of every monospace text, by the diff text's: applied as it's picked
+const MonoSizeRow = () => {
+  const [size, setSize] = useState(MONO_SIZE)
+  useEffect(() => {
+    getMonoSize()
+      .then(setSize)
+      .catch(() => {}) // the store unreadable: shown at the default
+  }, [])
+  const pick = (value: string) => {
+    const next = Number(value)
+    setSize(next)
+    applyMonoSize(next)
+    setMonoSize(next).catch(() => {})
+  }
+  return (
+    <div className="flex items-center justify-between gap-3 p-3">
+      <div>
+        <p className="text-sm font-medium text-deck-200">Size</p>
+        <p className="text-xs text-deck-500">
+          Of the code in diffs and review comments. The rest of the monospace text keeps its size.
+        </p>
+      </div>
+      <Dropdown
+        value={String(size)}
+        options={MONO_SIZES.map((n) => ({
+          value: String(n),
+          label: `${n}px${n === MONO_SIZE ? ' (default)' : ''}`,
+        }))}
+        onChange={pick}
+        label="Coding font size"
       />
     </div>
   )
@@ -743,9 +785,82 @@ export const Settings = ({
 
       {list('pr')}
 
-      {config.streamEnabled && <StreamTemplates templates={config.streamTemplates} onSave={onSaveStreamTemplates} />}
-
-      {config.streamEnabled && <StreamHoldRules rules={config.streamHoldRules} onSave={onSaveStreamHoldRules} />}
+      <div className="flex flex-col gap-3">
+        <div>
+          <h3 className="text-lg font-semibold text-deck-200">Flows</h3>
+          <p className="mt-0.5 text-xs text-deck-500">What Lookout does on its own around your sessions and agents.</p>
+        </div>
+        <div className="flex flex-col divide-y divide-deck-800 rounded-lg border border-deck-700">
+          <ToggleRow
+            bare
+            label="Capture reviews"
+            hint="Keep the review a session printed but never saved, so it shows on the card. Skipped for a repo whose review command already writes AI_TASKS/code-review — that report is used instead. A month is kept."
+            on={config.captureReviews}
+            onToggle={() => onSaveCaptureReviews(!config.captureReviews)}
+          >
+            <div className="flex flex-col gap-2 border-t border-deck-800 pt-2">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-deck-500">
+                  {captured === 0 ? 'nothing captured yet' : `${captured} review${captured > 1 ? 's' : ''} stored`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    writeText(HOOK_SNIPPET)
+                      .then(() => {
+                        setCopiedHook(true)
+                        setTimeout(() => setCopiedHook(false), 1500)
+                      })
+                      .catch(() => {}) // no clipboard (browser preview): leave the label alone
+                  }}
+                  className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
+                >
+                  {copiedHook ? 'copied ✓' : 'Copy hook'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    clearCapturedReviews()
+                      .then(() => setCaptured(0))
+                      .catch(() => {})
+                  }
+                  className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
+                >
+                  Clear
+                </button>
+              </div>
+              {/* the sync pass already captures on its own; the hook is only about it being instant */}
+              <p className="text-xs text-deck-500">
+                A review shows up on the next sync. To have it land the moment a session stops, paste the copied Stop
+                hook into <span className="font-mono">~/.claude/settings.json</span> (needs the{' '}
+                <span className="font-mono">lookout</span> CLI on your PATH).
+              </p>
+            </div>
+          </ToggleRow>
+          <ToggleRow
+            bare
+            label="Stream"
+            hint={
+              <>
+                <span className="mr-1.5 rounded border border-amber-600/70 px-1 align-[1px] text-[10px] font-semibold tracking-wide text-amber-300 uppercase">
+                  Beta
+                </span>
+                A board where you dump work for agents: they run it in their own worktrees, and stop for your review.
+                Off: no Stream tab, nothing runs in the background, no 🌊 on PR cards — your cards are kept.
+              </>
+            }
+            on={config.streamEnabled}
+            onToggle={() => onSaveStreamEnabled(!config.streamEnabled)}
+          />
+        </div>
+        {/* Stream's own flows and hold rules, part of this group while Stream is on */}
+        {config.streamEnabled && (
+          <div className="mt-3 flex flex-col gap-6">
+            <StreamTemplates templates={config.streamTemplates} onSave={onSaveStreamTemplates} />
+            <StreamHoldRules rules={config.streamHoldRules} onSave={onSaveStreamHoldRules} />
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-col gap-3">
         <div>
@@ -787,22 +902,6 @@ export const Settings = ({
 
       <div className="flex flex-col gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-deck-200">Beta</h3>
-          <p className="mt-0.5 text-xs text-deck-500">Features still under development: they may change or break.</p>
-        </div>
-        <div className="flex flex-col divide-y divide-deck-800 rounded-lg border border-deck-700">
-          <ToggleRow
-            bare
-            label="Stream"
-            hint="A board where you dump work for agents: they run it in their own worktrees, and stop for your review. Off: no Stream tab, nothing runs in the background, no 🌊 on PR cards — your cards are kept."
-            on={config.streamEnabled}
-            onToggle={() => onSaveStreamEnabled(!config.streamEnabled)}
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-3">
-        <div>
           <h3 className="text-lg font-semibold text-deck-200">General</h3>
           <p className="mt-0.5 text-xs text-deck-500">How Lookout starts, opens links, moves and notifies.</p>
         </div>
@@ -823,38 +922,6 @@ export const Settings = ({
             onToggle={() => onSaveOpenInBrowser(!config.openInBrowser)}
           />
 
-          <div className="flex items-center justify-between gap-3 p-3">
-            <div>
-              <p className="text-sm font-medium text-deck-200">Terminal for sessions</p>
-              <p className="text-xs text-deck-500">
-                Where a session resumes outside Lookout: ⌘-click on a session in a card's chat, or Resume in the ⋯ menu.
-                A plain click opens it in Lookout.
-              </p>
-            </div>
-            <Dropdown<TerminalApp>
-              value={terminalFor(config.terminal, platform())}
-              options={terminalsFor(platform())}
-              onChange={onSaveTerminal}
-              label="Terminal for sessions"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-3 p-3">
-            <div>
-              <p className="text-sm font-medium text-deck-200">Default merge strategy</p>
-              <p className="text-xs text-deck-500">
-                What the Merge button does. A repo that doesn't allow it falls back to your GitHub default; ▾ on the
-                button picks another.
-              </p>
-            </div>
-            <Dropdown<MergePreference>
-              value={config.mergeMethod}
-              options={[...MERGE_METHODS, { value: 'github', label: 'My GitHub default' }]}
-              onChange={onSaveMergeMethod}
-              label="Default merge strategy"
-            />
-          </div>
-
           <ToggleRow
             bare
             label="Animations"
@@ -862,8 +929,6 @@ export const Settings = ({
             on={config.animations}
             onToggle={() => onSaveAnimations(!config.animations)}
           />
-
-          <MonoFontRow />
 
           <ToggleRow
             bare
@@ -903,81 +968,86 @@ export const Settings = ({
         </div>
       </div>
 
-      <ToggleRow
-        label="Debug log"
-        hint="Record gh calls, agent runs, sync and database errors to a file — what to read when something silently does nothing."
-        on={config.logging}
-        onToggle={() => onSaveLogging(!config.logging)}
-      >
-        {logFile && (
-          <div className="flex items-center gap-2 border-t border-deck-800 pt-2">
-            <Tip label={logFile}>
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-deck-500">{logFile}</span>
-            </Tip>
-            {/* both tolerate a log file that doesn't exist yet (nothing has been written) */}
-            <button
-              type="button"
-              onClick={() => revealItemInDir(logFile).catch(() => {})}
-              className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
-            >
-              Reveal
-            </button>
-            <button
-              type="button"
-              onClick={() => clearLog().catch(() => {})}
-              className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
-            >
-              Clear
-            </button>
-          </div>
-        )}
-      </ToggleRow>
-
-      <ToggleRow
-        label="Capture reviews"
-        hint="Keep the review a session printed but never saved, so it shows on the card. Skipped for a repo whose review command already writes AI_TASKS/code-review — that report is used instead. A month is kept."
-        on={config.captureReviews}
-        onToggle={() => onSaveCaptureReviews(!config.captureReviews)}
-      >
-        <div className="flex flex-col gap-2 border-t border-deck-800 pt-2">
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-xs text-deck-500">
-              {captured === 0 ? 'nothing captured yet' : `${captured} review${captured > 1 ? 's' : ''} stored`}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                writeText(HOOK_SNIPPET)
-                  .then(() => {
-                    setCopiedHook(true)
-                    setTimeout(() => setCopiedHook(false), 1500)
-                  })
-                  .catch(() => {}) // no clipboard (browser preview): leave the label alone
-              }}
-              className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
-            >
-              {copiedHook ? 'copied ✓' : 'Copy hook'}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                clearCapturedReviews()
-                  .then(() => setCaptured(0))
-                  .catch(() => {})
-              }
-              className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
-            >
-              Clear
-            </button>
-          </div>
-          {/* the sync pass already captures on its own; the hook is only about it being instant */}
-          <p className="text-xs text-deck-500">
-            A review shows up on the next sync. To have it land the moment a session stops, paste the copied Stop hook
-            into <span className="font-mono">~/.claude/settings.json</span> (needs the{' '}
-            <span className="font-mono">lookout</span> CLI on your PATH).
-          </p>
+      <div className="flex flex-col gap-3">
+        <div>
+          <h3 className="text-lg font-semibold text-deck-200">Code Settings</h3>
+          <p className="mt-0.5 text-xs text-deck-500">How code reads, and where sessions and merges go.</p>
         </div>
-      </ToggleRow>
+        <div className="flex flex-col divide-y divide-deck-800 rounded-lg border border-deck-700">
+          <MonoFontRow />
+          <MonoSizeRow />
+
+          <div className="flex items-center justify-between gap-3 p-3">
+            <div>
+              <p className="text-sm font-medium text-deck-200">Terminal for sessions</p>
+              <p className="text-xs text-deck-500">
+                Where a session resumes outside Lookout: ⌘-click on a session in a card's chat, or Resume in the ⋯ menu.
+                A plain click opens it in Lookout.
+              </p>
+            </div>
+            <Dropdown<TerminalApp>
+              value={terminalFor(config.terminal, platform())}
+              options={terminalsFor(platform())}
+              onChange={onSaveTerminal}
+              label="Terminal for sessions"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 p-3">
+            <div>
+              <p className="text-sm font-medium text-deck-200">Default merge strategy</p>
+              <p className="text-xs text-deck-500">
+                What the Merge button does. A repo that doesn't allow it falls back to your GitHub default; ▾ on the
+                button picks another.
+              </p>
+            </div>
+            <Dropdown<MergePreference>
+              value={config.mergeMethod}
+              options={[...MERGE_METHODS, { value: 'github', label: 'My GitHub default' }]}
+              onChange={onSaveMergeMethod}
+              label="Default merge strategy"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <div>
+          <h3 className="text-lg font-semibold text-deck-200">Debugging</h3>
+        </div>
+        <div className="flex flex-col divide-y divide-deck-800 rounded-lg border border-deck-700">
+          <ToggleRow
+            bare
+            label="Debug log"
+            hint="Record gh calls, agent runs, sync and database errors to a file — what to read when something silently does nothing."
+            on={config.logging}
+            onToggle={() => onSaveLogging(!config.logging)}
+          >
+            {logFile && (
+              <div className="flex items-center gap-2 border-t border-deck-800 pt-2">
+                <Tip label={logFile}>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-deck-500">{logFile}</span>
+                </Tip>
+                {/* both tolerate a log file that doesn't exist yet (nothing has been written) */}
+                <button
+                  type="button"
+                  onClick={() => revealItemInDir(logFile).catch(() => {})}
+                  className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
+                >
+                  Reveal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clearLog().catch(() => {})}
+                  className="cursor-pointer rounded-md border border-deck-600 px-2 py-1 text-xs text-deck-300 hover:bg-deck-700"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </ToggleRow>
+        </div>
+      </div>
 
       <div className="mt-6 border-t border-deck-800 pt-4">
         <History tasks={tasks} />

@@ -3,6 +3,7 @@ import type { ActionButton, ButtonBoard, Config, MergeHook, MergePreference, Sta
 import { type AgentSettings, readAgent, setAgent } from './agent'
 import type { Folds } from './diff'
 import { readMergeHook } from './mergehook'
+import { MONO_SIZE } from './monofont'
 import { LEGACY_STAGE_IDS } from './stages'
 import { DEFAULT_TEMPLATES, type FlowTemplate, parseSteps } from './streamflow'
 import { readWatchers, type Watcher } from './streamwatchers'
@@ -123,6 +124,14 @@ export const getMonoFont = async () => (await (await getStore()).get<string>('mo
 export const setMonoFont = async (name: string) => {
   const s = await getStore()
   await s.set('monoFont', name.trim())
+}
+
+// Settings > Coding font size: px of the diff text (monofont.ts MONO_SIZE when never set)
+export const getMonoSize = async () => (await (await getStore()).get<number>('monoSize')) ?? MONO_SIZE
+
+export const setMonoSize = async (size: number) => {
+  const s = await getStore()
+  await s.set('monoSize', size)
 }
 
 // Files folded by hand in a PR's diff, per `repo#number` (diff.ts Folds): state, not a setting

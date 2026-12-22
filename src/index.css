@@ -262,3 +262,9 @@
 .column-fade {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
 }
+
+/* Settings > Code Settings > Size (monofont.ts): the code of diffs, scaled from its own size. Other
+   monospace text (commit messages, file names, inline code) keeps its size */
+.code-size {
+  zoom: var(--mono-zoom, 1);
+}
