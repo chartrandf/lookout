@@ -39,7 +39,7 @@ import { CardActionIcon, CardMenuList } from './CardMenu'
 import { ChecksBox } from './ChecksBox'
 import { CloseButton } from './CloseButton'
 import { CommandTextarea } from './CommandTextarea'
-import { CommentSummary, CommentView, type ThreadAt } from './CommentThread'
+import { CommentSummary } from './CommentThread'
 import { type Confirm, ConfirmDialog } from './ConfirmDialog'
 import { DiffIcon, DiffView } from './DiffView'
 import { Dropdown } from './Dropdown'
@@ -606,10 +606,6 @@ export const SessionPanel = ({
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [feed, setFeed] = useState<FeedEvent[] | null>(null)
   const [openComments, setOpenComments] = useState<Set<number>>(new Set()) // comment ids summed up under their bubble
-  // a review read in full over the panel, scrolled to the comment picked in its summary
-  const [thread, setThread] = useState<{ event: FeedEvent; at: ThreadAt } | null>(null)
-  const threadRef = useRef(false)
-  threadRef.current = !!thread
   const [refreshing, setRefreshing] = useState(false)
   const [report, setReport] = useState<{ title: string; content: string } | null>(null)
   const [diffOpen, setDiffOpen] = useState(false) // the diff is fetched only while this is open
@@ -689,7 +685,6 @@ export const SessionPanel = ({
   useEffect(() => {
     setFeed(null)
     setOpenComments(new Set())
-    setThread(null)
     setReport(null)
     setTranscript(null)
     setDiffOpen(false)
@@ -930,10 +925,6 @@ export const SessionPanel = ({
     }
     if (transcriptRef.current) {
       setTranscript(null)
-      return true
-    }
-    if (threadRef.current) {
-      setThread(null)
       return true
     }
     if (diffOpenRef.current) {
@@ -1553,7 +1544,11 @@ export const SessionPanel = ({
                             bubbleTipped
                           )}
                           {expanded && e.comment && (
-                            <CommentSummary comment={e.comment} onOpen={(at) => setThread({ event: e, at })} />
+                            <CommentSummary
+                              comment={e.comment}
+                              url={e.url}
+                              onLink={(url, external) => openPrWindow(url, task.repo, task.prNumber, external)}
+                            />
                           )}
                         </div>
                       </li>
@@ -1617,22 +1612,6 @@ export const SessionPanel = ({
               }
             />
           </div>
-
-          {thread && (
-            <div className="absolute inset-0 z-30 flex flex-col bg-deck-900">
-              <div className="flex items-center gap-2 border-b border-deck-800 px-4 py-2.5">
-                <BackButton onClick={() => setThread(null)} title="Back to the PR panel" />
-                <p className="min-w-0 flex-1 truncate font-mono text-xs text-deck-400">
-                  {thread.event.actor} · {thread.event.text}
-                </p>
-              </div>
-              <CommentView
-                event={thread.event}
-                at={thread.at}
-                onLink={(url, external) => openPrWindow(url, task.repo, task.prNumber, external)}
-              />
-            </div>
-          )}
 
           {report && (
             <div className="absolute inset-0 z-30 flex flex-col bg-deck-900">
