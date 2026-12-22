@@ -53,7 +53,7 @@ export const DiffIcon = () => (
   </svg>
 )
 
-const LINE_CLASS = {
+export const LINE_CLASS = {
   add: 'bg-grass-600/15 text-grass-200',
   del: 'bg-red-600/15 text-red-200',
   ctx: 'text-deck-300',
@@ -109,12 +109,12 @@ const PICKED = 'bg-amber-400/20 text-amber-50'
 
 // The words that changed against the line's pair, shaded over the line's own tint
 const WORD_CLASS = { add: 'rounded-sm bg-grass-500/35', del: 'rounded-sm bg-red-500/35', ctx: '' } as const
-const SIGN = { add: '+', del: '-', ctx: ' ' } as const
-const SIGN_CLASS = { add: 'text-grass-400', del: 'text-red-400', ctx: '' } as const
+export const SIGN = { add: '+', del: '-', ctx: ' ' } as const
+export const SIGN_CLASS = { add: 'text-grass-400', del: 'text-red-400', ctx: '' } as const
 // Line numbers: a darker strip over whatever tint the line has
-const GUTTER = 'border-r border-deck-700/60 shadow-[inset_0_0_0_100vmax_rgb(0_0_0/0.15)]'
+export const GUTTER = 'border-r border-deck-700/60 shadow-[inset_0_0_0_100vmax_rgb(0_0_0/0.15)]'
 // Tabs as 4 spaces, and `=>` or `!=` drawn as typed, not as a ligature
-const CODE = 'font-mono text-[11px] leading-[18px] [tab-size:4] [font-variant-ligatures:none]'
+export const CODE = 'font-mono text-[11px] leading-[18px] [tab-size:4] [font-variant-ligatures:none]'
 
 const Code = ({ text, segs, kind, query }: { text: string; segs?: Seg[]; kind: keyof typeof SIGN; query: string }) =>
   segs ? (

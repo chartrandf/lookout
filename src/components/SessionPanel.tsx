@@ -1,15 +1,24 @@
-import { GitMergeIcon } from '@primer/octicons-react'
+import { ChevronDownIcon, GitMergeIcon } from '@primer/octicons-react'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { readTextFile } from '@tauri-apps/plugin-fs'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { agentBin } from '../lib/agent'
+import { countAsks } from '../lib/asks'
 import { avatarUrl } from '../lib/avatar'
 import { cardActions, snoozeAction } from '../lib/cardactions'
 import { isExit } from '../lib/chat'
 import { listSlashCommands } from '../lib/commands'
 import { subscribeCardEvents } from '../lib/db'
-import { buildFeed, type FeedEvent, mergeReports, reportEvents, type TimelineSummary } from '../lib/feed'
+import {
+  buildFeed,
+  commentNote,
+  type FeedEvent,
+  mergeReports,
+  reportEvents,
+  type TimelineSummary,
+  withAsks,
+} from '../lib/feed'
 import { approvePr, fetchAutoMerge, fetchChecks, fetchMergeOptions, mergePr } from '../lib/gh'
 import type { IconName } from '../lib/icons'
 import { defaultAuto, MERGE_METHODS, type MergeOptions, pickMethod } from '../lib/merge'
@@ -30,6 +39,7 @@ import { CardActionIcon, CardMenuList } from './CardMenu'
 import { ChecksBox } from './ChecksBox'
 import { CloseButton } from './CloseButton'
 import { CommandTextarea } from './CommandTextarea'
+import { CommentSummary, CommentView, type ThreadAt } from './CommentThread'
 import { type Confirm, ConfirmDialog } from './ConfirmDialog'
 import { DiffIcon, DiffView } from './DiffView'
 import { Dropdown } from './Dropdown'
@@ -410,7 +420,10 @@ const TerminalWindow = ({
   const title = (
     <>
       {onToggle && (
-        <span className={`shrink-0 text-xs text-deck-500 transition-transform ${open ? 'rotate-90' : ''}`}>▸</span>
+        <ChevronDownIcon
+          size={12}
+          className={`shrink-0 text-deck-500 transition-transform ${open ? '' : '-rotate-90'}`}
+        />
       )}
       <span className="text-grass-400">$</span>
       <span className="text-deck-200">{agentBin()}</span>
@@ -592,6 +605,11 @@ export const SessionPanel = ({
   const [mergeError, setMergeError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [feed, setFeed] = useState<FeedEvent[] | null>(null)
+  const [openComments, setOpenComments] = useState<Set<number>>(new Set()) // comment ids summed up under their bubble
+  // a review read in full over the panel, scrolled to the comment picked in its summary
+  const [thread, setThread] = useState<{ event: FeedEvent; at: ThreadAt } | null>(null)
+  const threadRef = useRef(false)
+  threadRef.current = !!thread
   const [refreshing, setRefreshing] = useState(false)
   const [report, setReport] = useState<{ title: string; content: string } | null>(null)
   const [diffOpen, setDiffOpen] = useState(false) // the diff is fetched only while this is open
@@ -644,11 +662,34 @@ export const SessionPanel = ({
     if (seq !== feedSeq.current) return
     setFeed(feed)
     onRefresh?.(r.summary) // patch this card from the timeline we just fetched
+    // the fast model reads what each comment's body asks for; the counts land on the shown feed
+    const asks = await countAsks(feed.flatMap((e) => (e.comment ? [{ id: e.comment.id, body: e.comment.body }] : [])))
+    if (seq === feedSeq.current) setFeed((f) => f && withAsks(f, asks))
+  }
+
+  // A review's comments open under its bubble and come into view: the whole review when it fits, else
+  // from its top, so a long list never leaves its first comments below the fold
+  const toggleComments = (id: number, bubble: HTMLElement) => {
+    const opening = !openComments.has(id)
+    setOpenComments((open) => {
+      const next = new Set(open)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+    if (!opening) return
+    requestAnimationFrame(() => {
+      const item = bubble.closest('li')
+      const box = scrollRef.current
+      if (!item || !box) return
+      item.scrollIntoView({ behavior: 'smooth', block: item.offsetHeight > box.clientHeight ? 'start' : 'nearest' })
+    })
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rebuild feed when switching task
   useEffect(() => {
     setFeed(null)
+    setOpenComments(new Set())
+    setThread(null)
     setReport(null)
     setTranscript(null)
     setDiffOpen(false)
@@ -889,6 +930,10 @@ export const SessionPanel = ({
     }
     if (transcriptRef.current) {
       setTranscript(null)
+      return true
+    }
+    if (threadRef.current) {
+      setThread(null)
       return true
     }
     if (diffOpenRef.current) {
@@ -1345,6 +1390,10 @@ export const SessionPanel = ({
                     const isReport = Boolean(e.filePath || e.body)
                     const isOutput = isReport && e.cardEventId !== undefined // a merge action's output
                     const isCommit = e.icon === 'git-commit'
+                    const note = commentNote(e)
+                    // a GitHub comment that said something sums up under its bubble; ⌘+click goes to GitHub
+                    const said = !!e.comment && !!(e.comment.body.trim() || e.comment.inline.length)
+                    const expanded = said && openComments.has(e.comment?.id as number)
                     const name = feedName(e)
                     // a run of messages from one person shows who once, on its first message
                     const prev = feed[i - 1]
@@ -1377,6 +1426,16 @@ export const SessionPanel = ({
                           className={isCommit ? 'font-mono text-xs underline' : ''}
                         >
                           {e.text}
+                          {note === 'ready' ? (
+                            ' (ready to merge)'
+                          ) : note ? (
+                            <>
+                              {' with '}
+                              <b className="font-semibold underline">
+                                {note.changes} change{note.changes === 1 ? '' : 's'}
+                              </b>
+                            </>
+                          ) : null}
                           {isReport && (isOutput ? ' (See output) ↗' : ' (See Report) ↗')}
                         </span>
                         {/* its own line, kept whole; the time stamp still shares it when it fits */}
@@ -1391,10 +1450,29 @@ export const SessionPanel = ({
                         )}
                         <span aria-hidden className="invisible ml-2 text-[10px]">
                           {meta}
+                          {/* room for the chevron after the stamp */}
+                          {said && <span className="inline-block w-7" />}
                         </span>
                         <Tip label={`${new Date(e.ts).toLocaleString()}${done ? ' · session completed' : ''}`}>
-                          <span className="absolute right-2.5 bottom-1 text-[10px] text-deck-500">{meta}</span>
+                          <span
+                            className={`absolute bottom-1 text-[10px] text-deck-500 ${said ? 'right-10' : 'right-2.5'}`}
+                          >
+                            {meta}
+                          </span>
                         </Tip>
+                        {/* the bubble's own disclosure, on its right past a divider: the summary below opens and closes */}
+                        {said && (
+                          <span
+                            className={`absolute inset-y-1.5 right-0 flex w-8 items-center justify-center border-l ${
+                              e.mine ? 'border-grass-700/60' : 'border-deck-700'
+                            }`}
+                          >
+                            <ChevronDownIcon
+                              size={14}
+                              className={`text-deck-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
+                            />
+                          </span>
+                        )}
                       </>
                     )
                     // 18px = half a one-line bubble (8 + 20 + 8 px tall, leading-5 so an icon can't grow the
@@ -1409,17 +1487,19 @@ export const SessionPanel = ({
                         <button
                           type="button"
                           onClick={(ev) =>
-                            e.streamItemId
-                              ? onOpenStream?.(e.streamItemId)
-                              : e.body
-                                ? openCaptured(e.body, e.text)
-                                : e.filePath
-                                  ? openReport(e.filePath)
-                                  : e.sessionId
-                                    ? ev.metaKey
-                                      ? resumeSession(e.sessionId)
-                                      : readSession(e.sessionId, e.text)
-                                    : openPrWindow(e.url as string, task.repo, task.prNumber, ev.metaKey)
+                            said && !ev.metaKey
+                              ? toggleComments(e.comment?.id as number, ev.currentTarget)
+                              : e.streamItemId
+                                ? onOpenStream?.(e.streamItemId)
+                                : e.body
+                                  ? openCaptured(e.body, e.text)
+                                  : e.filePath
+                                    ? openReport(e.filePath)
+                                    : e.sessionId
+                                      ? ev.metaKey
+                                        ? resumeSession(e.sessionId)
+                                        : readSession(e.sessionId, e.text)
+                                      : openPrWindow(e.url as string, task.repo, task.prNumber, ev.metaKey)
                           }
                           className={`${bubbleClass} cursor-pointer text-left transition-colors duration-150 ${
                             e.mine
@@ -1435,6 +1515,8 @@ export const SessionPanel = ({
                     const onlySession = e.sessionId && !e.streamItemId && !e.body && !e.filePath
                     const bubbleTipped = onlySession ? (
                       <Tip label={`Open it here (⌘+click to resume in ${terminalLabel()})`}>{bubble}</Tip>
+                    ) : said ? (
+                      <Tip label={`${expanded ? 'Hide' : 'Show'} the comments (⌘+click: open on GitHub)`}>{bubble}</Tip>
                     ) : (
                       bubble
                     )
@@ -1469,6 +1551,9 @@ export const SessionPanel = ({
                             </div>
                           ) : (
                             bubbleTipped
+                          )}
+                          {expanded && e.comment && (
+                            <CommentSummary comment={e.comment} onOpen={(at) => setThread({ event: e, at })} />
                           )}
                         </div>
                       </li>
@@ -1532,6 +1617,22 @@ export const SessionPanel = ({
               }
             />
           </div>
+
+          {thread && (
+            <div className="absolute inset-0 z-30 flex flex-col bg-deck-900">
+              <div className="flex items-center gap-2 border-b border-deck-800 px-4 py-2.5">
+                <BackButton onClick={() => setThread(null)} title="Back to the PR panel" />
+                <p className="min-w-0 flex-1 truncate font-mono text-xs text-deck-400">
+                  {thread.event.actor} · {thread.event.text}
+                </p>
+              </div>
+              <CommentView
+                event={thread.event}
+                at={thread.at}
+                onLink={(url, external) => openPrWindow(url, task.repo, task.prNumber, external)}
+              />
+            </div>
+          )}
 
           {report && (
             <div className="absolute inset-0 z-30 flex flex-col bg-deck-900">
