@@ -12,7 +12,15 @@ vi.mock('./alerts', () => ({ reviewFileTs: vi.fn() }))
 vi.mock('./prboard', () => ({ isBot: vi.fn(), reviewFlavor: vi.fn() }))
 
 import type { CardEvent } from '../types'
-import { cardFeedEvents, type FeedEvent, linkReports, mergeReports, streamFeedEvents } from './feed'
+import {
+  cardFeedEvents,
+  commentNote,
+  type FeedEvent,
+  linkReports,
+  mergeReports,
+  streamFeedEvents,
+  withAsks,
+} from './feed'
 
 describe('streamFeedEvents', () => {
   const ev = (kind: string, text: string | null, id = 1) => ({
@@ -254,37 +262,6 @@ describe('buildFeed summary', () => {
   })
 })
 
-describe('buildFeed approvals', () => {
-  const review = (text: string, comments?: number) => ({
-    ts: '2026-01-01T10:00:00Z',
-    kind: 'review',
-    actor: 'octo-dev',
-    text,
-    ...(comments ? { comments } : {}),
-  })
-  const task = { id: 'a/b#1', repo: 'a/b', prNumber: 1, branch: 'b', repoPath: null, reviewFiles: [] }
-
-  it.each([
-    [1, 'review: approved with 1 comment'],
-    [3, 'review: approved with 3 comments'],
-    [undefined, 'review: approved'],
-  ])('an approval with %s inline comments reads "%s"', async (comments, text) => {
-    const { fetchPrTimeline } = await import('./gh')
-    vi.mocked(fetchPrTimeline).mockResolvedValue([review('approved', comments)] as never)
-    const { buildFeed } = await import('./feed')
-    const { feed } = await buildFeed(task as never, 'me')
-    expect(feed.at(-1)).toMatchObject({ icon: 'check-circle-fill', text })
-  })
-
-  it('leaves other verdicts as they were', async () => {
-    const { fetchPrTimeline } = await import('./gh')
-    vi.mocked(fetchPrTimeline).mockResolvedValue([review('changes requested', 2)] as never)
-    const { buildFeed } = await import('./feed')
-    const { feed } = await buildFeed(task as never, 'me')
-    expect(feed.at(-1)?.text).toBe('review: changes requested')
-  })
-})
-
 describe('reportEvents', () => {
   const captured = (kind: 'review' | 'followup', body: string | null) => ({
     id: 's1',
@@ -385,5 +362,90 @@ describe('mergeReports with merge actions', () => {
     const out = mergeReports([scanned], [hook])
     expect(out).toHaveLength(1)
     expect(out[0].cardEventId).toBe(1)
+  })
+})
+
+describe('comments on the history', () => {
+  const inline = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      body: `nit ${i}`,
+      path: 'a.ts',
+      line: i,
+      url: `https://x/#r${i}`,
+      diffHunk: '',
+      outdated: false,
+    }))
+  const said = (text: string, c: Partial<NonNullable<FeedEvent['comment']>>): FeedEvent => ({
+    ts: '2026-01-01T10:00:00Z',
+    icon: 'code-review',
+    actor: 'bob',
+    text,
+    mine: false,
+    avatar: { login: 'bob' },
+    comment: { id: 1, body: '', inline: [], ...c },
+  })
+
+  it('keeps the timeline review text plain, and what it said on the event', async () => {
+    const { sessionsForBranch } = await import('./sessions')
+    const { fetchPrTimeline } = await import('./gh')
+    const { capturedReviewsForTask } = await import('./db')
+    vi.mocked(sessionsForBranch).mockResolvedValue([])
+    vi.mocked(capturedReviewsForTask).mockResolvedValue([])
+    vi.mocked(fetchPrTimeline).mockResolvedValue([
+      {
+        ts: '2026-01-01T10:00:00Z',
+        kind: 'review',
+        actor: 'bob',
+        text: 'approved',
+        id: 9,
+        body: 'one nit',
+        inline: inline(2),
+      },
+      { ts: '2026-01-01T11:00:00Z', kind: 'comment', actor: 'bob', text: 'commented', id: 10, body: 'hm', inline: [] },
+    ])
+    const { buildFeed } = await import('./feed')
+    const task = { id: 'a/b#1', repo: 'a/b', prNumber: 1, branch: 'b', reviewFiles: [] }
+    const { feed } = await buildFeed(task as never, 'me')
+    expect(feed).toMatchObject([
+      { icon: 'check-circle-fill', text: 'review: approved', comment: { id: 9, body: 'one nit', inline: inline(2) } },
+      { text: 'commented', comment: { id: 10, body: 'hm', inline: [] } },
+    ])
+  })
+
+  // a review's body usually sums up its code comments ("three findings…"): counted once, not twice
+  it('counts the code comments, or the body when it asks for more', () => {
+    expect(commentNote(said('review: commented', { inline: inline(3), asks: 3 }))).toEqual({ changes: 3 })
+    expect(commentNote(said('review: changes requested', { inline: inline(2), asks: 3 }))).toEqual({ changes: 3 })
+    expect(commentNote(said('review: commented', { inline: inline(2), asks: 0 }))).toEqual({ changes: 2 })
+  })
+
+  it('counts a single change too', () =>
+    expect(commentNote(said('commented', { body: 'rename it', asks: 1 }))).toEqual({ changes: 1 }))
+
+  it('reads an approval that asks for nothing as ready to merge', () =>
+    expect(commentNote(said('review: approved', { body: 'LGTM', asks: 0 }))).toBe('ready'))
+
+  it('adds nothing before the body was read, unless inline comments already ask for changes', () => {
+    expect(commentNote(said('review: approved', { body: 'LGTM' }))).toBeNull()
+    expect(commentNote(said('review: commented', { body: 'see below', inline: inline(2) }))).toEqual({ changes: 2 })
+  })
+
+  it('adds nothing to a comment asking for nothing', () =>
+    expect(commentNote(said('review: commented', { body: 'thanks', asks: 0 }))).toBeNull())
+
+  it('adds nothing to what is not a GitHub comment', () =>
+    expect(commentNote({ ...said('pushed', {}), comment: undefined })).toBeNull())
+
+  it('puts each body count on its comment, leaving the rest as they are', () => {
+    const feed = [said('review: approved', { id: 1 }), said('commented', { id: 2 }), said('commented', { id: 3 })]
+    const out = withAsks(
+      feed,
+      new Map([
+        [1, 2],
+        [3, 0],
+      ]),
+    )
+    expect(out.map((e) => e.comment?.asks)).toEqual([2, undefined, 0])
+    expect(out[1]).toBe(feed[1])
   })
 })

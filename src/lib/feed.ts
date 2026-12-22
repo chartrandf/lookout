@@ -2,7 +2,7 @@ import type { CardEvent, FollowupSummary, PrState, ReviewFlavor, ReviewTask } fr
 import { reviewFileTs } from './alerts'
 import { capturedReviewsForTask, cardEventsForTask, streamEventsForRef } from './db'
 import { parseFollowupSummary } from './followup'
-import { fetchPrTimeline, type GhTimelineEvent } from './gh'
+import { fetchPrTimeline, type GhTimelineEvent, type InlineComment } from './gh'
 import type { IconName } from './icons'
 import { logError, logInfo } from './log'
 import { isBot, reviewFlavor } from './prboard'
@@ -31,7 +31,27 @@ export type FeedEvent = {
   // the session a report answers, quoted over it like a chat reply. exact = the capture named it;
   // a report file names none, so it quotes the last session started before it (a guess)
   replyTo?: { icon: IconName; text: string; ts: string; exact: boolean }
+  // a GitHub review or conversation comment: what it said, shown under its bubble on click.
+  // asks: the changes its body asks for, from the fast model (asks.ts); undefined until read
+  comment?: { id: number; body: string; inline: InlineComment[]; asks?: number }
 }
+
+// What follows a review or comment's verdict: "with 3 changes", or "(ready to merge)" on an approval asking for none. null: nothing to add, or an
+// approval whose body the fast model hasn't read yet
+export const commentNote = (e: FeedEvent): { changes: number } | 'ready' | null => {
+  if (!e.comment) return null
+  // a body mostly sums up its own code comments ("three findings…"): the larger count, never both
+  const n = Math.max(e.comment.inline.length, e.comment.asks ?? 0)
+  if (n > 0) return { changes: n }
+  return e.text === 'review: approved' && e.comment.asks !== undefined ? 'ready' : null
+}
+
+// the fast model's body counts (comment id -> asks) put on their comments
+export const withAsks = (feed: FeedEvent[], asks: Map<number, number>): FeedEvent[] =>
+  feed.map((e) => {
+    const n = e.comment && asks.get(e.comment.id)
+    return e.comment && n !== undefined ? { ...e, comment: { ...e.comment, asks: n } } : e
+  })
 
 // Tie each report to the session that produced it. Runs on the sorted feed.
 export const linkReports = (events: FeedEvent[]): FeedEvent[] => {
@@ -61,10 +81,6 @@ const REVIEW_ICONS: Record<string, IconName> = {
   'changes requested': 'file-diff',
   commented: 'code-review',
 }
-
-// an approval that still left nits says so: "approved with 2 comments" (inline only, never its body)
-const approvalComments = (e: GhTimelineEvent) =>
-  e.text === 'approved' && e.comments ? ` with ${e.comments} comment${e.comments === 1 ? '' : 's'}` : ''
 
 const KIND_ICONS: Record<Exclude<GhTimelineEvent['kind'], 'review'>, IconName> = {
   commit: 'git-commit',
@@ -337,15 +353,17 @@ export const buildFeed = async (
   const gh = await fetchPrTimeline(task.repo, task.prNumber).catch(() => [])
   for (const e of gh) {
     const mine = isMine(e.actor)
+    const comment = e.id !== undefined ? { comment: { id: e.id, body: e.body ?? '', inline: e.inline ?? [] } } : {}
     if (e.kind === 'review')
       events.push({
         ts: e.ts,
         icon: REVIEW_ICONS[e.text] ?? 'code-review',
         actor: e.actor,
-        text: `review: ${e.text}${approvalComments(e)}`,
+        text: `review: ${e.text}`,
         url: e.url,
         mine,
         avatar: ghAvatar(e.actor, e.avatar),
+        ...comment,
       })
     else
       events.push({
@@ -358,6 +376,7 @@ export const buildFeed = async (
         // a commit's actor is a git author name, not a login: GitHub's picture when the PR commit list
         // had one, else mine is known and anyone else falls back to an initial
         avatar: e.kind === 'commit' && mine && !e.avatar ? { login: me } : ghAvatar(e.actor, e.avatar),
+        ...comment,
       })
   }
 

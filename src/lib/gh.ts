@@ -146,7 +146,21 @@ export type GhTimelineEvent = {
   url?: string
   // the picture GitHub sent: github.com/<login>.png has none for a bot (`some-app[bot]`) or a git name
   avatar?: string
-  comments?: number // a review's inline comments (its body not counted); absent when it left none
+  // a review or a conversation comment: what it said, for the history to show on click
+  id?: number
+  body?: string // '' when it left none
+  inline?: InlineComment[] // a review's code comments; a conversation comment has none
+}
+
+// diffHunk: the diff from its hunk header down to the line commented on ('' for a file comment).
+// outdated: a later push moved that line out of the diff; line is then the one it was written on
+export type InlineComment = {
+  body: string
+  path: string
+  line: number | null
+  url: string
+  diffHunk: string
+  outdated: boolean
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
@@ -156,10 +170,27 @@ const eventAvatar = (e: any): string | undefined => e.user?.avatar_url ?? e.acto
 const toEvent = (e: any): GhTimelineEvent | null => {
   switch (e.event) {
     case 'commented':
-      return { ts: e.created_at, kind: 'comment', actor: e.user?.login ?? '', text: 'commented', url: e.html_url }
+      return {
+        ts: e.created_at,
+        kind: 'comment',
+        actor: e.user?.login ?? '',
+        text: 'commented',
+        url: e.html_url,
+        id: e.id,
+        body: e.body ?? '',
+        inline: [],
+      }
     case 'reviewed': {
       const state = (e.state ?? '').toLowerCase().replace('_', ' ')
-      return { ts: e.submitted_at, kind: 'review', actor: e.user?.login ?? '', text: state, url: e.html_url }
+      return {
+        ts: e.submitted_at,
+        kind: 'review',
+        actor: e.user?.login ?? '',
+        text: state,
+        url: e.html_url,
+        id: e.id,
+        body: e.body ?? '',
+      }
     }
     case 'review_requested':
       return {
@@ -190,17 +221,27 @@ const toEvent = (e: any): GhTimelineEvent | null => {
   }
 }
 
-// review id -> its inline comments. The timeline's `reviewed` event carries only the verdict and body;
-// the comments come as `line-commented` threads, each naming the review it was posted in.
+// review id -> its inline comments. The timeline's `reviewed` event carries only the verdict and body,
+// and the timeline leaves the code comments out: they come from the PR's review comments
+// (pulls/<n>/comments), each naming the review it was posted in.
 // biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
-export const reviewCommentCounts = (raw: any[]): Map<number, number> => {
-  const counts = new Map<number, number>()
-  for (const e of raw)
-    if (e.event === 'line-commented')
-      for (const c of e.comments ?? [])
-        if (c.pull_request_review_id)
-          counts.set(c.pull_request_review_id, (counts.get(c.pull_request_review_id) ?? 0) + 1)
-  return counts
+export const reviewInlineComments = (comments: any[]): Map<number, InlineComment[]> => {
+  const byReview = new Map<number, InlineComment[]>()
+  for (const c of comments)
+    if (c.pull_request_review_id)
+      byReview.set(c.pull_request_review_id, [
+        ...(byReview.get(c.pull_request_review_id) ?? []),
+        {
+          body: c.body ?? '',
+          path: c.path ?? '',
+          // a later push moved the line out of the diff: GitHub clears `line`, the original stays
+          line: c.line ?? c.original_line ?? null,
+          url: c.html_url,
+          diffHunk: c.diff_hunk ?? '',
+          outdated: c.line === null,
+        },
+      ])
+  return byReview
 }
 
 // A timeline commit carries only the git author (name, email); `commitAvatars` (sha -> avatar_url,
@@ -209,7 +250,7 @@ export const toTimelineEvent = (
   // biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
   e: any,
   commitAvatars: Map<string, string> = new Map(),
-  reviewComments: Map<number, number> = new Map(),
+  reviewInline: Map<number, InlineComment[]> = new Map(),
 ): GhTimelineEvent | null => {
   if (e.event === 'committed') {
     const avatar = commitAvatars.get(e.sha)
@@ -225,15 +266,19 @@ export const toTimelineEvent = (
   const out = toEvent(e)
   if (!out) return null
   const avatar = eventAvatar(e)
-  const comments = out.kind === 'review' ? reviewComments.get(e.id) : undefined
-  return { ...out, ...(avatar ? { avatar } : {}), ...(comments ? { comments } : {}) }
+  const inline = out.kind === 'review' ? (reviewInline.get(e.id) ?? []) : out.inline
+  return { ...out, ...(avatar ? { avatar } : {}), ...(inline ? { inline } : {}) }
 }
 
 export const fetchPrTimeline = async (repo: string, prNumber: number): Promise<GhTimelineEvent[]> => {
-  const [raw, commits] = await Promise.all([
+  const [raw, commits, reviewComments] = await Promise.all([
     gh(['api', `repos/${repo}/issues/${prNumber}/timeline?per_page=100`]).then(JSON.parse),
     // pictures only: a failure here costs commit avatars, never the timeline
     gh(['api', `repos/${repo}/pulls/${prNumber}/commits?per_page=100`])
+      .then(JSON.parse)
+      .catch(() => []),
+    // what each review said in the code: a failure costs those, never the timeline
+    gh(['api', `repos/${repo}/pulls/${prNumber}/comments?per_page=100`])
       .then(JSON.parse)
       .catch(() => []),
   ])
@@ -241,9 +286,9 @@ export const fetchPrTimeline = async (repo: string, prNumber: number): Promise<G
     // biome-ignore lint/suspicious/noExplicitAny: untyped REST payload
     (commits as any[]).filter((c) => c.author?.avatar_url).map((c) => [c.sha, c.author.avatar_url]),
   )
-  const reviewComments = reviewCommentCounts(raw)
+  const reviewInline = reviewInlineComments(reviewComments)
   return (raw as unknown[])
-    .map((e) => toTimelineEvent(e, commitAvatars, reviewComments))
+    .map((e) => toTimelineEvent(e, commitAvatars, reviewInline))
     .filter((e): e is GhTimelineEvent => e !== null && Boolean(e.ts))
 }
 

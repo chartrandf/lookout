@@ -5,6 +5,7 @@ import {
   fileComment,
   fileHash,
   fileMatches,
+  hunkTail,
   LARGE_FILE_LINES,
   lineComment,
   MANY_FILES,
@@ -271,4 +272,20 @@ describe('changedWords', () => {
     expect(words.get(2)?.find((s) => s.changed)?.text).toBe('1')
     expect(words.get(4)?.find((s) => s.changed)?.text).toBe('3')
   })
+})
+
+describe('hunkTail', () => {
+  // a review comment's diff_hunk runs from the hunk header down to the line commented on
+  const hunk = ['@@ -10,5 +10,6 @@ fn run()', ' a', ' b', '-c', '+C', '+D', ' e'].join('\n')
+
+  it('keeps the last lines, ending on the commented one, numbered as in the file', () =>
+    expect(hunkTail(hunk, 3)).toEqual([
+      { kind: 'add', text: 'C', old: null, new: 12 },
+      { kind: 'add', text: 'D', old: null, new: 13 },
+      { kind: 'ctx', text: 'e', old: 13, new: 14 },
+    ]))
+
+  it('never shows the hunk header', () => expect(hunkTail(hunk, 50)).toHaveLength(6))
+
+  it('shows nothing for a file comment, which has no hunk', () => expect(hunkTail('', 4)).toEqual([]))
 })

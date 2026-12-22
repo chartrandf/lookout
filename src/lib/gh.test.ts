@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/plugin-shell', () => ({ Command: { create: vi.fn() } }))
 
-import { parseConditional, reviewCommentCounts, toTimelineEvent } from './gh'
+import { parseConditional, reviewInlineComments, toTimelineEvent } from './gh'
 
 describe('toTimelineEvent', () => {
   it('keeps the avatar GitHub sent, which is the only one that works for a bot', () => {
@@ -56,32 +56,50 @@ describe('toTimelineEvent', () => {
 })
 
 describe('review inline comments', () => {
-  // the timeline's line-commented thread: each comment names the review it was posted in
-  const thread = (...reviewIds: number[]) => ({
-    event: 'line-commented',
-    comments: reviewIds.map((id) => ({ pull_request_review_id: id })),
+  // the PR's review comments (pulls/<n>/comments): each names the review it was posted in
+  const comment = (review: number, n: number) => ({
+    pull_request_review_id: review,
+    body: `nit ${n}`,
+    path: 'src/app.ts',
+    line: n,
+    original_line: n,
+    diff_hunk: '@@ -1,2 +1,2 @@\n-a\n+b',
+    html_url: `https://github.com/owner/repo/pull/1#discussion_r${n}`,
+  })
+  it('gathers inline comments per review', () => {
+    const out = reviewInlineComments([comment(10, 1), comment(11, 3), comment(10, 2)])
+    const url = (n: number) => `https://github.com/owner/repo/pull/1#discussion_r${n}`
+    const hunk = '@@ -1,2 +1,2 @@\n-a\n+b'
+    expect(out.get(10)).toEqual([
+      { body: 'nit 1', path: 'src/app.ts', line: 1, url: url(1), diffHunk: hunk, outdated: false },
+      { body: 'nit 2', path: 'src/app.ts', line: 2, url: url(2), diffHunk: hunk, outdated: false },
+    ])
+    expect(out.get(11)).toHaveLength(1)
   })
 
-  it('counts inline comments per review, across threads', () =>
-    expect(reviewCommentCounts([thread(10, 10), thread(10, 11), { event: 'commented' }])).toEqual(
-      new Map([
-        [10, 3],
-        [11, 1],
-      ]),
-    ))
+  it('marks a comment outdated once its line left the diff, keeping the line it was written on', () => {
+    const out = reviewInlineComments([{ ...comment(10, 1), line: null, original_line: 7 }])
+    expect(out.get(10)?.[0]).toMatchObject({ line: 7, outdated: true })
+  })
 
-  it('puts the count on the review, never the review body', () => {
+  it('puts the inline comments and the body on the review', () => {
+    const inline = reviewInlineComments([comment(10, 1)])
     const e = toTimelineEvent(
       { event: 'reviewed', id: 10, state: 'approved', body: 'LGTM', submitted_at: '2026-01-03T10:00:00Z' },
       new Map(),
-      new Map([[10, 2]]),
+      inline,
     )
-    expect(e).toMatchObject({ kind: 'review', text: 'approved', comments: 2 })
+    expect(e).toMatchObject({ kind: 'review', text: 'approved', id: 10, body: 'LGTM', inline: inline.get(10) })
   })
 
-  it('leaves a review with no inline comment without a count', () => {
+  it('leaves a review with no inline comment an empty list', () => {
     const e = toTimelineEvent({ event: 'reviewed', id: 12, state: 'approved', submitted_at: '2026-01-03T10:00:00Z' })
-    expect(e?.comments).toBeUndefined()
+    expect(e).toMatchObject({ id: 12, body: '', inline: [] })
+  })
+
+  it('keeps what a conversation comment said', () => {
+    const e = toTimelineEvent({ event: 'commented', id: 5, body: 'please rename', created_at: '2026-01-03T10:00:00Z' })
+    expect(e).toMatchObject({ kind: 'comment', id: 5, body: 'please rename', inline: [] })
   })
 })
 

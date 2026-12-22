@@ -96,6 +96,15 @@ export const diffLines = (body: string[]): DiffLine[] => {
   return out
 }
 
+// A review comment's code excerpt, as GitHub shows it over the comment: the last lines of its hunk,
+// ending on the line commented on
+export const hunkTail = (diffHunk: string, n: number): DiffLine[] =>
+  diffHunk
+    ? diffLines(diffHunk.split('\n'))
+        .filter((l) => l.kind !== 'hunk')
+        .slice(-n)
+    : []
+
 // i: the line's index in diffLines, so a cell picked in the split view is the same line as in unified
 export type SplitCell = { kind: 'add' | 'del' | 'ctx'; text: string; n: number; i: number }
 export type SplitRow =
